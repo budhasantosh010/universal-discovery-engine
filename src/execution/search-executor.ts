@@ -1,0 +1,98 @@
+import {
+  RawSearchResultV1Schema,
+  type RawSearchResultV1,
+  type SearchExecutionPlanV1,
+} from "../contracts/index.js";
+import type { DiscoveryProvider } from "../providers/index.js";
+import { ProviderError } from "../providers/index.js";
+import type { ExecutionErrorV1 } from "./execution-error.js";
+import type { ExecutionRecordV1 } from "./execution-record.js";
+
+export interface ExecutionBatchResult {
+  results: RawSearchResultV1[];
+  records: ExecutionRecordV1[];
+  errors: ExecutionErrorV1[];
+}
+
+export async function executeSearchPlan(input: {
+  executionId: string;
+  plan: SearchExecutionPlanV1;
+  provider: DiscoveryProvider;
+  now: () => string;
+}): Promise<ExecutionBatchResult> {
+  const startedAt = input.now();
+  try {
+    const raw = await input.provider.search({ plan: input.plan });
+    const results = raw.map((result) => {
+      const parsed = RawSearchResultV1Schema.safeParse(result);
+      if (!parsed.success) {
+        throw new ProviderError(
+          "MALFORMED_PROVIDER_RESULT",
+          `Provider ${input.provider.id} returned malformed result: ${parsed.error.message}`,
+          input.provider.id,
+        );
+      }
+      return parsed.data;
+    });
+    const completedAt = input.now();
+    return {
+      results,
+      records: [
+        {
+          executionId: input.executionId,
+          planId: input.plan.id,
+          providerId: input.provider.id,
+          providerCategory: input.provider.category,
+          sourceZone: input.plan.sourceZone,
+          searchMethod: input.plan.searchMethod,
+          query: input.plan.query,
+          startedAt,
+          completedAt,
+          success: true,
+          resultCount: results.length,
+          estimatedCost: input.provider.capabilities.estimatedCostPerRequest ?? 0,
+        },
+      ],
+      errors: [],
+    };
+  } catch (error) {
+    const completedAt = input.now();
+    const providerError =
+      error instanceof ProviderError
+        ? error
+        : new ProviderError(
+            "PROVIDER_FAILURE",
+            error instanceof Error ? error.message : String(error),
+            input.provider.id,
+          );
+    return {
+      results: [],
+      records: [
+        {
+          executionId: input.executionId,
+          planId: input.plan.id,
+          providerId: input.provider.id,
+          providerCategory: input.provider.category,
+          sourceZone: input.plan.sourceZone,
+          searchMethod: input.plan.searchMethod,
+          query: input.plan.query,
+          startedAt,
+          completedAt,
+          success: false,
+          resultCount: 0,
+          estimatedCost: input.provider.capabilities.estimatedCostPerRequest ?? 0,
+          error: { code: providerError.code, message: providerError.message },
+        },
+      ],
+      errors: [
+        {
+          executionId: input.executionId,
+          planId: input.plan.id,
+          providerId: input.provider.id,
+          code: providerError.code,
+          message: providerError.message,
+        },
+      ],
+    };
+  }
+}

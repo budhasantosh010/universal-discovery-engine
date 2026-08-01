@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1.0",
+  "artifactKind": "discovery_request.v1",
+  "goal": "customer_opportunities",
+  "description": "Find SaaS companies with current pipeline, outbound, or revenue operations pressure.",
+  "answerRequirement": {
+    "outputType": "ranked_entities",
+    "completenessTarget": "high_precision",
+    "evidenceRequirement": "multiple_sources",
+    "maximumResults": 25
+  },
+  "retrievalObjective": {
+    "recallPriority": 0.5,
+    "precisionPriority": 0.9,
+    "freshnessPriority": 0.9,
+    "authorityPriority": 0.6,
+    "diversityPriority": 0.5
+  },
+  "subject": {
+    "type": "software",
+    "name": "sales pipeline automation",
+    "description": "Software that reduces manual prospecting and improves sales pipeline creation"
+  },
+  "targetEntityTypes": ["saas_company"],
+  "buyerHypotheses": ["SaaS sales team"],
+  "geography": { "country": "US", "region": "New York" },
+  "temporal": { "intent": "current", "maxAgeDays": 60 },
+  "languages": ["en"],
+  "exclusions": ["paused outbound"],
+  "domainPackIds": ["saas-gtm"],
+  "discoveryMode": "free_only",
+  "providerPreference": "fixture_only"
+}

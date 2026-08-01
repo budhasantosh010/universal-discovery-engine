@@ -1,0 +1,35 @@
+{
+  "name": "universal-discovery-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fixture-only universal discovery infrastructure producing search_results.v2",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "discover": "tsx src/cli/index.ts",
+    "benchmark": "tsx src/benchmarks/index.ts",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+  },
+  "dependencies": {
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "26.1.2",
+    "eslint": "9.39.5",
+    "prettier": "3.9.6",
+    "tsx": "4.23.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.46.1",
+    "vitest": "4.0.18"
+  }
+}

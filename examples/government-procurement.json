@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "1.0",
+  "artifactKind": "discovery_request.v1",
+  "goal": "procurement_discovery",
+  "description": "Find current public procurement signals for document automation and digital workflow modernization.",
+  "answerRequirement": {
+    "outputType": "exhaustive_list",
+    "completenessTarget": "high_recall",
+    "evidenceRequirement": "official_source",
+    "maximumResults": 40
+  },
+  "retrievalObjective": {
+    "recallPriority": 0.9,
+    "precisionPriority": 0.7,
+    "freshnessPriority": 0.9,
+    "authorityPriority": 1,
+    "diversityPriority": 0.6
+  },
+  "subject": {
+    "type": "software",
+    "name": "document automation",
+    "description": "Public-sector document workflow automation"
+  },
+  "targetEntityTypes": ["government_agency", "department"],
+  "buyerHypotheses": ["government procurement department"],
+  "geography": { "country": "US", "region": "Virginia" },
+  "temporal": {
+    "intent": "current",
+    "startDate": "2026-01-01T00:00:00.000Z",
+    "endDate": "2026-12-31T23:59:59.000Z"
+  },
+  "languages": ["en"],
+  "exclusions": ["tender closed", "award completed"],
+  "domainPackIds": ["government-procurement", "document-automation-function"],
+  "discoveryMode": "free_only",
+  "providerPreference": "fixture_only"
+}

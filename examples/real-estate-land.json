@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1.0",
+  "artifactKind": "discovery_request.v1",
+  "goal": "customer_opportunities",
+  "description": "Find real-estate developers with land, permitting, and development pipeline signals in New Jersey.",
+  "answerRequirement": {
+    "outputType": "ranked_entities",
+    "completenessTarget": "balanced",
+    "evidenceRequirement": "cross_verified",
+    "maximumResults": 30
+  },
+  "retrievalObjective": {
+    "recallPriority": 0.7,
+    "precisionPriority": 0.8,
+    "freshnessPriority": 0.7,
+    "authorityPriority": 0.9,
+    "diversityPriority": 0.7
+  },
+  "subject": {
+    "type": "service",
+    "name": "land development intelligence",
+    "description": "Land and permitting research for real-estate development"
+  },
+  "targetEntityTypes": ["developer", "property_owner"],
+  "buyerHypotheses": ["real estate development team"],
+  "geography": { "country": "US", "region": "New Jersey" },
+  "temporal": { "intent": "current", "maxAgeDays": 365 },
+  "languages": ["en"],
+  "exclusions": ["property sold", "project withdrawn"],
+  "domainPackIds": ["real-estate", "new-jersey-geography"],
+  "discoveryMode": "free_only",
+  "providerPreference": "fixture_only"
+}

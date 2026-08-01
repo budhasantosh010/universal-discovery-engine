@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1.0",
+  "artifactKind": "discovery_request.v1",
+  "goal": "customer_opportunities",
+  "description": "Find farms and agriculture businesses with irrigation, water, or equipment pressure.",
+  "answerRequirement": {
+    "outputType": "source_map",
+    "completenessTarget": "balanced",
+    "evidenceRequirement": "multiple_sources",
+    "maximumResults": 30
+  },
+  "retrievalObjective": {
+    "recallPriority": 0.8,
+    "precisionPriority": 0.6,
+    "freshnessPriority": 0.8,
+    "authorityPriority": 0.7,
+    "diversityPriority": 0.9
+  },
+  "subject": {
+    "type": "equipment",
+    "name": "irrigation monitoring",
+    "description": "Irrigation monitoring and operational support"
+  },
+  "targetEntityTypes": ["farm", "cooperative"],
+  "buyerHypotheses": ["farm operations team"],
+  "geography": { "country": "AU", "region": "Victoria" },
+  "temporal": { "intent": "current", "maxAgeDays": 120 },
+  "languages": ["en"],
+  "exclusions": ["system replaced"],
+  "domainPackIds": ["agriculture", "technology-function"],
+  "discoveryMode": "free_only",
+  "providerPreference": "fixture_only"
+}
