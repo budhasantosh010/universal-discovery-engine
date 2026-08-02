@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { loadProjectEnvironment } from "../config/index.js";
+import { safeErrorMessage } from "../http/index.js";
 import { pathToFileURL } from "node:url";
 import { parseCliArguments } from "./arguments.js";
 import { ExitCode } from "./exit-codes.js";
@@ -6,20 +8,34 @@ import { formatDiscoverySummary } from "./print-summary.js";
 import { runDiscoveryFromFile } from "./run-discovery.js";
 
 export async function main(args: string[]): Promise<number> {
+  const environment = loadProjectEnvironment();
+  const secrets = [
+    environment["DISCOVERY_TAVILY_API_KEY"],
+    environment["DISCOVERY_BRAVE_API_KEY"],
+  ].filter((value): value is string => Boolean(value));
+
   let parsed;
   try {
     parsed = parseCliArguments(args);
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(safeErrorMessage(error, secrets));
     return ExitCode.invalidArguments;
   }
 
   try {
-    const { result, outputPath } = await runDiscoveryFromFile(parsed.inputPath, parsed.outputPath);
-    console.log(formatDiscoverySummary(result, outputPath));
+    const run = await runDiscoveryFromFile(parsed.inputPath, parsed.outputPath, {
+      providerMode: parsed.providerMode ?? "fixture_only",
+      environment,
+    });
+    console.log(
+      formatDiscoverySummary(run.result, run.outputPath, {
+        providerMode: run.providerMode,
+        ...("telemetryPath" in run ? { telemetryPath: run.telemetryPath } : {}),
+      }),
+    );
     return ExitCode.success;
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(safeErrorMessage(error, secrets));
     return ExitCode.executionFailure;
   }
 }

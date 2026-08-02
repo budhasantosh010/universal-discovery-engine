@@ -3,10 +3,12 @@ import {
   type RawSearchResultV1,
   type SearchExecutionPlanV1,
 } from "../contracts/index.js";
+import { LIVE_PROVIDER_IDS, type LiveProviderId } from "../config/index.js";
 import type { DiscoveryProvider } from "../providers/index.js";
 import { ProviderError } from "../providers/index.js";
 import type { ExecutionErrorV1 } from "./execution-error.js";
 import type { ExecutionRecordV1 } from "./execution-record.js";
+import type { LiveProviderExecutionStore } from "./live-provider-execution-store.js";
 
 export interface ExecutionBatchResult {
   results: RawSearchResultV1[];
@@ -14,15 +16,24 @@ export interface ExecutionBatchResult {
   errors: ExecutionErrorV1[];
 }
 
+function liveProviderId(value: string): value is LiveProviderId {
+  return LIVE_PROVIDER_IDS.includes(value as LiveProviderId);
+}
+
 export async function executeSearchPlan(input: {
   executionId: string;
   plan: SearchExecutionPlanV1;
   provider: DiscoveryProvider;
   now: () => string;
+  signal?: AbortSignal;
+  liveExecutions?: LiveProviderExecutionStore;
 }): Promise<ExecutionBatchResult> {
   const startedAt = input.now();
   try {
-    const raw = await input.provider.search({ plan: input.plan });
+    const raw = await input.provider.search({
+      plan: input.plan,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+    });
     const results = raw.map((result) => {
       const parsed = RawSearchResultV1Schema.safeParse(result);
       if (!parsed.success) {
@@ -35,6 +46,13 @@ export async function executeSearchPlan(input: {
       return parsed.data;
     });
     const completedAt = input.now();
+    const telemetry = liveProviderId(input.provider.id)
+      ? input.liveExecutions?.latest(input.provider.id, input.plan.id)
+      : undefined;
+    const estimatedCost =
+      telemetry === undefined
+        ? (input.provider.capabilities.estimatedCostPerRequest ?? 0)
+        : (telemetry.providerUsage?.tavilyCredits ?? 0);
     return {
       results,
       records: [
@@ -50,7 +68,17 @@ export async function executeSearchPlan(input: {
           completedAt,
           success: true,
           resultCount: results.length,
-          estimatedCost: input.provider.capabilities.estimatedCostPerRequest ?? 0,
+          estimatedCost,
+          ...(telemetry === undefined
+            ? {}
+            : {
+                attempts: telemetry.attempts,
+                ...(telemetry.statusCode === undefined ? {} : { statusCode: telemetry.statusCode }),
+                rateLimited: telemetry.rateLimited,
+                ...(telemetry.providerUsage === undefined
+                  ? {}
+                  : { providerUsage: telemetry.providerUsage }),
+              }),
         },
       ],
       errors: [],
@@ -65,6 +93,9 @@ export async function executeSearchPlan(input: {
             error instanceof Error ? error.message : String(error),
             input.provider.id,
           );
+    const telemetry = liveProviderId(input.provider.id)
+      ? input.liveExecutions?.latest(input.provider.id, input.plan.id)
+      : undefined;
     return {
       results: [],
       records: [
@@ -80,7 +111,17 @@ export async function executeSearchPlan(input: {
           completedAt,
           success: false,
           resultCount: 0,
-          estimatedCost: input.provider.capabilities.estimatedCostPerRequest ?? 0,
+          estimatedCost: 0,
+          ...(telemetry === undefined
+            ? {}
+            : {
+                attempts: telemetry.attempts,
+                ...(telemetry.statusCode === undefined ? {} : { statusCode: telemetry.statusCode }),
+                rateLimited: telemetry.rateLimited,
+                ...(telemetry.providerUsage === undefined
+                  ? {}
+                  : { providerUsage: telemetry.providerUsage }),
+              }),
           error: { code: providerError.code, message: providerError.message },
         },
       ],

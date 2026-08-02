@@ -14,5 +14,6 @@ export function createDefaultFixtureContext(
     domainPacks: new DomainPackRegistry(),
     providers: new ProviderRegistry([new FixtureProvider(undefined, () => clock.now())]),
     sourceAtlas: new SourceAtlasRegistry(),
+    providerMode: "fixture_only",
   };
 }

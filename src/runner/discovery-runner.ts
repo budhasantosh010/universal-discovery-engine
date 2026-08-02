@@ -1,22 +1,39 @@
 import {
   SearchResultsArtifactV2Schema,
   type ProviderBreakdownV2,
+  type ProviderCategory,
   type RawSearchResultV1,
   type SearchResultsArtifactV2,
+  type SourceZone,
 } from "../contracts/index.js";
 import { buildCoverageReport } from "../coverage/index.js";
 import { dedupeResults } from "../dedupe/index.js";
 import { loadDomainPacks, mergeDomainPacks } from "../domain/index.js";
-import { executeSearchPlan, type ExecutionRecordV1 } from "../execution/index.js";
+import {
+  executeSearchPlan,
+  type ExecutionRecordV1,
+  type LiveProviderExecutionRecordV1,
+} from "../execution/index.js";
 import { normalizeResult } from "../normalization/index.js";
 import { buildSearchPlans } from "../planning/index.js";
-import { ProviderError, selectProvider } from "../providers/index.js";
+import { ProviderError, routeProviders, selectProvider } from "../providers/index.js";
 import { compileDiscoveryRequest } from "../request/index.js";
 import { filterSourceAtlas } from "../sources/index.js";
 import type { DiscoveryRunContext } from "./discovery-run-context.js";
 import type { DiscoveryRunResult } from "./discovery-run-result.js";
 
-function buildProviderBreakdown(records: ExecutionRecordV1[]): ProviderBreakdownV2[] {
+function categoryForProvider(providerId: string): ProviderCategory {
+  if (providerId === "hacker_news_algolia" || providerId === "hacker_news_firebase") {
+    return "free";
+  }
+  if (providerId === "tavily_search" || providerId === "brave_web_search") return "paid";
+  return "fixture";
+}
+
+function buildProviderBreakdown(
+  records: ExecutionRecordV1[],
+  liveRecords: LiveProviderExecutionRecordV1[],
+): ProviderBreakdownV2[] {
   const rows = new Map<string, ProviderBreakdownV2>();
   for (const record of records) {
     if (!record.providerId || !record.providerCategory) continue;
@@ -35,12 +52,36 @@ function buildProviderBreakdown(records: ExecutionRecordV1[]): ProviderBreakdown
     if (!record.success) row.errors += 1;
     rows.set(key, row);
   }
+
+  for (const record of liveRecords.filter((entry) => entry.operation === "item_enrichment")) {
+    const key = `${record.providerId}:${record.sourceZone}:${record.searchMethod}`;
+    const row = rows.get(key) ?? {
+      providerId: record.providerId,
+      providerCategory: categoryForProvider(record.providerId),
+      sourceZone: record.sourceZone,
+      searchMethod: record.searchMethod,
+      queriesExecuted: 0,
+      resultsReturned: 0,
+      errors: 0,
+    };
+    row.queriesExecuted += 1;
+    row.resultsReturned += record.resultsAccepted;
+    if (!record.success) row.errors += 1;
+    rows.set(key, row);
+  }
+
   return [...rows.values()].sort(
     (left, right) =>
       left.providerId.localeCompare(right.providerId) ||
       left.sourceZone.localeCompare(right.sourceZone) ||
       left.searchMethod.localeCompare(right.searchMethod),
   );
+}
+
+function liveAvailableSourceZones(context: DiscoveryRunContext): SourceZone[] {
+  return [
+    ...new Set(context.providers.list().flatMap((provider) => provider.capabilities.sourceZones)),
+  ];
 }
 
 export async function runDiscovery(
@@ -56,59 +97,149 @@ export async function runDiscovery(
     domainContext.packIds,
     domainContext.preferredSourceZones,
   );
-  const availableSourceZones = [...new Set(relevantAtlas.map((entry) => entry.sourceZone))];
+  const liveMode = context.providerMode === "live_search";
+  if (liveMode && context.liveConfiguration === undefined) {
+    throw new ProviderError(
+      "LIVE_PROVIDER_CONFIGURATION_MISSING",
+      "Live discovery requires validated provider configuration.",
+    );
+  }
+  const availableSourceZones = liveMode
+    ? liveAvailableSourceZones(context)
+    : ([...new Set(relevantAtlas.map((entry) => entry.sourceZone))] as SourceZone[]);
   const planBuild = buildSearchPlans(ir, domainContext, availableSourceZones);
+  const plans = liveMode
+    ? planBuild.plans.slice(0, context.liveConfiguration?.budgets.maximumQueriesPerRun ?? 0)
+    : planBuild.plans;
   const rawResults: RawSearchResultV1[] = [];
   const executionRecords: ExecutionRecordV1[] = [];
   const warnings = [...domainContext.warnings];
   const providersUnavailable: string[] = [];
 
-  for (const plan of planBuild.plans) {
-    try {
-      const provider = selectProvider(plan, context.providers);
+  for (const plan of plans) {
+    if (!liveMode) {
+      try {
+        const provider = selectProvider(plan, context.providers);
+        const batch = await executeSearchPlan({
+          executionId: context.idGenerator.next("execution"),
+          plan,
+          provider,
+          now: () => context.clock.now(),
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+        });
+        rawResults.push(...batch.results);
+        executionRecords.push(...batch.records);
+        warnings.push(...batch.errors.map((error) => `${error.code}: ${error.message}`));
+      } catch (error) {
+        const providerError =
+          error instanceof ProviderError
+            ? error
+            : new ProviderError(
+                "PROVIDER_FAILURE",
+                error instanceof Error ? error.message : String(error),
+              );
+        providersUnavailable.push(`${plan.sourceZone}/${plan.searchMethod}`);
+        warnings.push(`${providerError.code}: ${providerError.message}`);
+      }
+      continue;
+    }
+
+    const liveConfiguration = context.liveConfiguration;
+    if (liveConfiguration === undefined) {
+      throw new ProviderError(
+        "LIVE_PROVIDER_CONFIGURATION_MISSING",
+        "Live discovery requires validated provider configuration.",
+      );
+    }
+    const route = routeProviders(plan, context.providers, liveConfiguration);
+    if (route.providers.length === 0) {
+      providersUnavailable.push(`${plan.sourceZone}/${plan.searchMethod}`);
+      warnings.push(
+        `NO_COMPATIBLE_PROVIDER: No configured C1-H live provider supports ${plan.sourceZone}/${plan.searchMethod}.`,
+      );
+      continue;
+    }
+
+    for (const provider of route.providers) {
       const batch = await executeSearchPlan({
         executionId: context.idGenerator.next("execution"),
         plan,
         provider,
         now: () => context.clock.now(),
+        ...(context.signal === undefined ? {} : { signal: context.signal }),
+        ...(context.liveExecutions === undefined ? {} : { liveExecutions: context.liveExecutions }),
       });
       rawResults.push(...batch.results);
       executionRecords.push(...batch.records);
       warnings.push(...batch.errors.map((error) => `${error.code}: ${error.message}`));
-    } catch (error) {
-      const providerError =
-        error instanceof ProviderError
-          ? error
-          : new ProviderError(
-              "PROVIDER_FAILURE",
-              error instanceof Error ? error.message : String(error),
-            );
-      providersUnavailable.push(`${plan.sourceZone}/${plan.searchMethod}`);
-      warnings.push(`${providerError.code}: ${providerError.message}`);
+      const record = batch.records[0];
+      if (record && !record.success) providersUnavailable.push(provider.id);
+
+      if (route.behavior === "single") break;
+      if (
+        route.behavior === "fallback" &&
+        record?.success === true &&
+        batch.results.length >= route.minimumUsefulResults
+      ) {
+        break;
+      }
+    }
+  }
+
+  if (liveMode) {
+    const successful = executionRecords.some((record) => record.success);
+    if (executionRecords.length === 0 || !successful) {
+      throw new ProviderError(
+        "LIVE_DISCOVERY_ALL_PROVIDERS_FAILED",
+        "All selected live discovery providers failed or no configured provider could execute a planned query.",
+      );
     }
   }
 
   const normalized = rawResults.map(normalizeResult);
   const deduped = dedupeResults(normalized);
   const completedAt = context.clock.now();
+  const providerExecutions = context.liveExecutions?.list() ?? [];
   const providersUsed = [
-    ...new Set(
-      executionRecords
+    ...new Set([
+      ...executionRecords
+        .filter((record) => record.success)
         .map((record) => record.providerId)
         .filter((value): value is string => Boolean(value)),
-    ),
+      ...providerExecutions.filter((record) => record.success).map((record) => record.providerId),
+    ]),
   ];
-  const coverage = buildCoverageReport({
-    plans: planBuild.plans,
+  const coverageBase = buildCoverageReport({
+    plans,
     executionRecords,
     providersUnavailable,
+    providerMode: context.providerMode,
     preSkippedSourceZones: planBuild.skippedSourceZones,
   });
-  if (relevantAtlas.length === 0) {
+  const coverage = { ...coverageBase, providersUsed };
+
+  if (!liveMode && relevantAtlas.length === 0) {
     warnings.push("No fictional Source Atlas entry matched the compiled domain context.");
   }
-  warnings.push("Fixture data only. No live public source was queried.");
+  if (liveMode) {
+    warnings.push(...(context.liveExecutions?.warnings() ?? []));
+    warnings.push(
+      "Live search snippets were retrieved. Full pages were not crawled or deeply extracted.",
+    );
+    warnings.push("Identity and contact verification were not performed.");
+    if (executionRecords.some((record) => !record.success)) {
+      warnings.push("Live discovery completed with partial provider coverage.");
+    }
+    if (executionRecords.some((record) => record.providerId === "brave_web_search")) {
+      warnings.push(
+        "Brave request usage is retained in internal provider telemetry and is not reinterpreted as Tavily credits.",
+      );
+    }
+  } else {
+    warnings.push("Fixture data only. No live public source was queried.");
+  }
 
+  const queriesExecuted = new Set(executionRecords.map((record) => record.planId)).size;
   const artifact: SearchResultsArtifactV2 = {
     schemaVersion: "2.0",
     artifactKind: "search_results.v2",
@@ -117,8 +248,8 @@ export async function runDiscovery(
     discoveryMode: ir.request.discoveryMode,
     domainPackIds: domainContext.packIds,
     summary: {
-      queriesPlanned: planBuild.plans.length,
-      queriesExecuted: executionRecords.length,
+      queriesPlanned: plans.length,
+      queriesExecuted,
       providersUsed,
       rawResults: rawResults.length,
       dedupedResults: deduped.results.length,
@@ -126,7 +257,7 @@ export async function runDiscovery(
       startedAt,
       completedAt,
     },
-    providerBreakdown: buildProviderBreakdown(executionRecords),
+    providerBreakdown: buildProviderBreakdown(executionRecords, providerExecutions),
     results: deduped.results,
     coverage,
     warnings: [...new Set(warnings)],
@@ -135,6 +266,7 @@ export async function runDiscovery(
   return {
     artifact: SearchResultsArtifactV2Schema.parse(artifact),
     executions: executionRecords,
+    providerExecutions,
     duplicateGroups: deduped.groups.filter((group) => group.duplicateCount > 0).length,
     skippedTemplates: planBuild.skippedTemplates.length,
   };

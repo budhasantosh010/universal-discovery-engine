@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "1.0",
+  "artifactKind": "discovery_request.v1",
+  "requestId": "req_c1h_live_video_editing",
+  "goal": "customer_opportunities",
+  "description": "Find public evidence about video editing workflow automation and integration pain.",
+  "answerRequirement": {
+    "outputType": "evidence_collection",
+    "completenessTarget": "balanced",
+    "evidenceRequirement": "multiple_sources",
+    "maximumResults": 12
+  },
+  "retrievalObjective": {
+    "recallPriority": 0.7,
+    "precisionPriority": 0.8,
+    "freshnessPriority": 0.7,
+    "authorityPriority": 0.6,
+    "diversityPriority": 0.8
+  },
+  "subject": {
+    "type": "service",
+    "name": "video editing",
+    "description": "AI video editing workflow automation"
+  },
+  "targetEntityTypes": ["technology_team"],
+  "buyerHypotheses": ["technology team"],
+  "languages": ["en"],
+  "exclusions": ["full internal team", "long-term vendor"],
+  "domainPackIds": ["technology-function"],
+  "discoveryMode": "free_only",
+  "providerPreference": "fixture_only"
+}

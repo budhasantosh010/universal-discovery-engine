@@ -1,10 +1,14 @@
 node_modules/
 dist/
 outputs/*.json
+outputs/live/
 coverage/
 .env
+.env.local
 .env.*
+.env.*.local
 !.env.example
+src/api keys/
 *.log
 .DS_Store
 Thumbs.db

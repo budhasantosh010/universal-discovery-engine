@@ -2,11 +2,13 @@
 
 ## Current limitations
 
-- Fixture-only and network-independent.
-- Source coverage represents fixture catalog coverage, not internet coverage.
+- Fixture mode is the safe default; live search is explicit and machine-local.
+- Live source coverage is limited to HN Algolia/Firebase, Tavily basic search, and Brave web search. It is not universal web coverage.
+- Live results contain search snippets and public result metadata only; no page-body crawl or deep extraction occurs.
+- HN Firebase enriches selected Algolia items only and never traverses comment trees.
 - Query planning is deterministic templates, not semantic reasoning.
-- Entity resolution and claim-level lineage are future modules.
-- Only fixture provider capability exists.
+- Entity resolution, claim-level lineage, contact verification, and outreach are future modules.
+- Brave request usage and HN request usage remain in the separate live telemetry sidecar because the frozen V2 numeric cost field represents Tavily credits.
 - `search_results.v2` is intentionally not backward-compatible with frozen V1.
 - No V1-to-V2 adapter exists.
 
@@ -194,3 +196,123 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Stopped and reported the exact conflict rather than creating schema drift.<br>
 **Status:** Resolved by explicit Option A: preserve V1 and create V2.<br>
 **One-line solution:** Version required structural contract changes instead of reinterpreting a frozen schema.
+
+## C1-H live-provider implementation ledger
+
+### 16. A local Harness checkpoint captured the untracked secret folder
+
+**What:** The untracked `src/api keys/` folder appeared in local Harness checkpoint commits even though it was not on the working branch.<br>
+**Where:** Local `refs/harness/checkpoints/*` refs in Project A.<br>
+**When:** Before C1-H source edits.<br>
+**Why:** Harness checkpoints snapshot the workspace independently of ordinary tracked-branch status.<br>
+**How:** `git log --all -- "src/api keys"` and `git ls-tree` showed the secret filename in local checkpoint commits; no remote branch contained those commits.<br>
+**Tried:** Stopped implementation, added `.env.local`, `.env.*.local`, `src/api keys/`, and `outputs/live/` ignores, removed every affected checkpoint ref, pruned unreachable objects, and re-audited all checkpoint refs.<br>
+**Status:** Resolved locally; no remote branch contained the checkpoint commits. The operator supplied the current local `.env.local`; provider-dashboard rotation cannot be independently proven by repository tooling.<br>
+**One-line solution:** Ignore secret paths before checkpointing, audit hidden refs as well as branches, and rotate provider keys whenever external exposure is possible.
+
+### 17. Same-file batch edits dropped the Zod import
+
+**What:** The new runtime schemas remained in `live-provider-config.ts`, but the `zod` import was absent.<br>
+**Where:** C1-H configuration contract.<br>
+**When:** First telemetry-schema typecheck.<br>
+**Why:** Multiple replacements targeted the same file from one original snapshot, reproducing the repository's known batch-edit overwrite hazard.<br>
+**How:** TypeScript reported `Cannot find name 'z'` while the schema declarations were present.<br>
+**Tried:** Re-read the file and restored the import with a single SHA-guarded edit.<br>
+**Status:** Resolved; strict TypeScript passes.<br>
+**One-line solution:** Use one complete write or sequential fresh-state edits for multiple mutations in one file.
+
+### 18. Missing Algolia `comment_text` was misclassified as a comment
+
+**What:** Story hits without a `comment_text` property were normalized as comments.<br>
+**Where:** HN Algolia normalizer.<br>
+**When:** First provider-level mocked test run.<br>
+**Why:** The check used `undefined !== null`, which is true for an absent optional field.<br>
+**How:** A story expected to keep its title instead became `Comment on Hacker News discussion`.<br>
+**Tried:** Required either an explicit `comment` tag or a non-null, non-undefined comment body.<br>
+**Status:** Resolved; story and comment normalization tests pass.<br>
+**One-line solution:** Distinguish absent optional fields from populated values explicitly.
+
+### 19. Tavily rejected the initial ISO country value
+
+**What:** The first live artifact produced HTTP 400 from Tavily while Brave succeeded.<br>
+**Where:** Tavily request mapping for `geography.country = "US"`.<br>
+**When:** First all-provider artifact attempt.<br>
+**Why:** Tavily's country parameter accepts country names such as `united states`, not the two-letter code passed by the frozen request example.<br>
+**How:** Redacted provider telemetry showed two Tavily HTTP 400 records with no secret exposure.<br>
+**Tried:** Deterministically map explicit two-letter region codes through `Intl.DisplayNames` and added an ISO-country regression test.<br>
+**Status:** Resolved; the repeated live artifact returned Tavily results and API-reported credits.<br>
+**One-line solution:** Translate explicit ISO region codes into the provider's documented country-name vocabulary without inventing geography.
+
+### 20. Generic HN story tags over-restricted real forum plans
+
+**What:** The first live artifact's two HN plans succeeded structurally but returned zero hits, so no Firebase item was selected for enrichment.<br>
+**Where:** HN Algolia request builder and the content-production proof request.<br>
+**When:** First and second live artifact attempts.<br>
+**Why:** Generic forum queries were forced to `tags=story`, and the rendered content-production queries were highly specific.<br>
+**How:** Safe telemetry showed successful Algolia requests with zero results and zero Firebase operations.<br>
+**Tried:** Removed the generic story tag while retaining deterministic `comment`, `ask_hn`, and `show_hn` tags; then used the existing `technology-function` pack's natural `video editing automation integration` developer query for the required proof rather than issuing an unrelated Firebase call.<br>
+**Status:** Resolved; the two-plan live proof includes HN Algolia, selected Firebase enrichment, Tavily, and Brave.<br>
+**One-line solution:** Apply provider tags only when semantically justified and prove enrichment from an actual selected search result.
+
+### 21. `tsx -e` rejected top-level await during plan inspection
+
+**What:** A read-only plan-inspection command failed before printing plans.<br>
+**Where:** One-off `tsx -e` verification command.<br>
+**When:** Diagnosing zero HN hits.<br>
+**Why:** The eval path emitted CommonJS and does not support top-level await.<br>
+**How:** esbuild reported `Top-level await is currently not supported with the cjs output format`.<br>
+**Tried:** Wrapped the same read-only code in an async IIFE.<br>
+**Status:** Resolved; plan source zones and rendered queries were inspected without changing files.<br>
+**One-line solution:** Use an async IIFE for `tsx -e` commands that await filesystem or module work.
+
+### 22. Accurate Tavily cost reporting requires `include_usage`
+
+**What:** The original implementation brief's minimal body did not list `include_usage`, while the same brief required actual API-reported Tavily credits.<br>
+**Where:** Tavily search request contract.<br>
+**When:** Implementing mixed-provider cost accounting.<br>
+**Why:** Current Tavily documentation makes usage reporting opt-in and may return zero for thresholded operations.<br>
+**How:** Without the flag, provider-specific credit use may be absent and cannot be represented truthfully in V2.
+**Tried:** Added only `include_usage: true`, retained basic search and every disabled answer/raw/crawl control, and tested request shape and returned usage handling.<br>
+**Status:** Resolved; the real proof reported one Tavily request and one API-reported credit.<br>
+**One-line solution:** Prefer current provider documentation when it is necessary to satisfy a stricter accounting requirement without expanding feature scope.
+
+### 23. C1-H remains search-only
+
+**Limitation:** Live providers return search snippets and public result metadata. No result page is fetched, crawled, rendered, or deeply extracted.<br>
+**Consequence:** Coverage, evidence quality, publication time, identity, and contact hypotheses remain limited by provider snippets.<br>
+**Safety boundary:** C1-H adds no Crawl4AI, Firecrawl, Scrapy, Playwright crawling, SearXNG, source-specific scraping, Tavily Extract/Crawl/Map/Research, Brave Local/News/Answers, contact enrichment, or outreach.<br>
+**Next authorized milestone:** C1-I may add selective public-page fetching and extraction behind a separate contract, budget, robots/terms, and failure boundary.<br>
+**One-line solution:** Treat live search as source discovery, not as proof that pages were deeply investigated.
+
+### 24. One HN test changed after the repository formatter
+
+**What:** The first aggregate C1-H `pnpm check` stopped at `format:check`.<br>
+**Where:** `tests/providers/hacker-news-provider.test.ts`.<br>
+**When:** Release validation after provider request fixes.<br>
+**Why:** The generic-tag regression assertion was added after the repository-wide formatter run.<br>
+**How:** Prettier named exactly one test file and no runtime source.<br>
+**Tried:** Formatted the named file and reran the identical aggregate gate.<br>
+**Status:** Resolved; formatting passes.<br>
+**One-line solution:** Run the formatter after the final source and test mutation, not before it.
+
+### 25. Strict lint exposed current-schema and test-helper cleanup
+
+**What:** The second aggregate gate reached lint and reported deprecated Zod passthrough calls, type-only imports, one closure-state false positive, one control-character regex, one non-null assertion, and unsafe test stringification.<br>
+**Where:** C1-H provider schemas, shared HTTP/sanitization, live runner, and mocked tests.<br>
+**When:** First zero-warning lint run after the complete implementation.<br>
+**Why:** Focused TypeScript and behavior tests do not cover every repository lint rule; several test helper imports were also lost by a same-file batch edit.<br>
+**How:** ESLint reported 30 errors initially, then 22 after autofix, then 53 when unresolved helper calls survived without their imports.<br>
+**Tried:** Replaced deprecated schemas with `z.looseObject`, used explicit timeout state, removed the control regex, guarded live configuration, added a typed fetch helper, restored imports sequentially from fresh state, and reran lint.<br>
+**Status:** Resolved; zero-warning lint passes.<br>
+**One-line solution:** Treat lint as a distinct release gate and repair shared types/helpers rather than suppressing strict rules.
+
+### 26. Inline PowerShell command expressions broke the first security audit
+
+**What:** The first final secret/scope audit command failed at PowerShell parsing before any audit step ran.<br>
+**Where:** Release-verification orchestration only.<br>
+**When:** After the final live artifact proof.<br>
+**Why:** External commands and `$LASTEXITCODE` checks were embedded inside an inline `if` expression with mismatched parentheses.<br>
+**How:** PowerShell reported missing closing parentheses and unexpected tokens.<br>
+**Tried:** Split command results into simple intermediate boolean variables and reran the same audit.<br>
+**Status:** Resolved; the corrected audit proved both secret paths ignored, originals preserved, no exact key value in tracked files/diff/non-secret tree, no frozen-contract or lockfile change, and no forbidden runtime imports.<br>
+**One-line solution:** Store shell-command outcomes before formatting audit output instead of nesting commands inside expression syntax.
