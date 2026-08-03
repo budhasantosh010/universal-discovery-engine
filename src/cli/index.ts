@@ -25,12 +25,15 @@ export async function main(args: string[]): Promise<number> {
   try {
     const run = await runDiscoveryFromFile(parsed.inputPath, parsed.outputPath, {
       providerMode: parsed.providerMode ?? "fixture_only",
+      ...(parsed.providerPolicy === undefined ? {} : { providerPolicy: parsed.providerPolicy }),
       environment,
     });
     console.log(
       formatDiscoverySummary(run.result, run.outputPath, {
         providerMode: run.providerMode,
+        providerPolicy: run.providerPolicy,
         ...("telemetryPath" in run ? { telemetryPath: run.telemetryPath } : {}),
+        ...("policyTracePath" in run ? { policyTracePath: run.policyTracePath } : {}),
       }),
     );
     return ExitCode.success;

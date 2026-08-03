@@ -1,7 +1,10 @@
 import {
+  ProviderPolicyTraceV1Schema,
   SearchResultsArtifactV2Schema,
   type ProviderBreakdownV2,
   type ProviderCategory,
+  type ProviderPolicyAttemptV1,
+  type ProviderPolicyQueryTraceV1,
   type RawSearchResultV1,
   type SearchResultsArtifactV2,
   type SourceZone,
@@ -16,14 +19,26 @@ import {
 } from "../execution/index.js";
 import { normalizeResult } from "../normalization/index.js";
 import { buildSearchPlans } from "../planning/index.js";
-import { ProviderError, routeProviders, selectProvider } from "../providers/index.js";
+import {
+  assertProviderAllowedByPolicy,
+  executePolicyRoute,
+  ProviderError,
+  routeProviders,
+  selectProvider,
+} from "../providers/index.js";
 import { compileDiscoveryRequest } from "../request/index.js";
 import { filterSourceAtlas } from "../sources/index.js";
 import type { DiscoveryRunContext } from "./discovery-run-context.js";
 import type { DiscoveryRunResult } from "./discovery-run-result.js";
 
 function categoryForProvider(providerId: string): ProviderCategory {
-  if (providerId === "hacker_news_algolia" || providerId === "hacker_news_firebase") {
+  if (
+    providerId === "hacker_news_algolia" ||
+    providerId === "hacker_news_firebase" ||
+    providerId === "searxng_search" ||
+    providerId === "duckduckgo_html_search" ||
+    providerId === "startpage_html_search"
+  ) {
     return "free";
   }
   if (providerId === "tavily_search" || providerId === "brave_web_search") return "paid";
@@ -84,6 +99,35 @@ function liveAvailableSourceZones(context: DiscoveryRunContext): SourceZone[] {
   ];
 }
 
+function directAttempt(input: {
+  providerId: string;
+  order: number;
+  paid: boolean;
+  record: ExecutionRecordV1 | undefined;
+}): ProviderPolicyAttemptV1 {
+  const success = input.record?.success === true;
+  return {
+    providerId: input.providerId,
+    order: input.order,
+    attempted: true,
+    outcome:
+      success && (input.record?.resultCount ?? 0) > 0
+        ? "success"
+        : success
+          ? "zero_results"
+          : input.record?.error?.code === "LIVE_PROVIDER_BUDGET_EXHAUSTED"
+            ? "budget_exhausted"
+            : "failed",
+    acceptedResults: input.record?.resultCount ?? 0,
+    uniqueDomains: 0,
+    duplicateRatio: 0,
+    paid: input.paid,
+    ...(input.record?.error?.code === undefined
+      ? {}
+      : { safeFailureCode: input.record.error.code }),
+  };
+}
+
 export async function runDiscovery(
   input: unknown,
   context: DiscoveryRunContext,
@@ -115,6 +159,7 @@ export async function runDiscovery(
   const executionRecords: ExecutionRecordV1[] = [];
   const warnings = [...domainContext.warnings];
   const providersUnavailable: string[] = [];
+  const policyQueries: ProviderPolicyQueryTraceV1[] = [];
 
   for (const plan of plans) {
     if (!liveMode) {
@@ -152,15 +197,45 @@ export async function runDiscovery(
       );
     }
     const route = routeProviders(plan, context.providers, liveConfiguration);
-    if (route.providers.length === 0) {
-      providersUnavailable.push(`${plan.sourceZone}/${plan.searchMethod}`);
+    if (route.behavior === "policy") {
+      const policyResult = await executePolicyRoute({
+        plan,
+        route,
+        context,
+        configuration: liveConfiguration,
+      });
+      rawResults.push(...policyResult.results);
+      executionRecords.push(...policyResult.records);
       warnings.push(
-        `NO_COMPATIBLE_PROVIDER: No configured C1-H live provider supports ${plan.sourceZone}/${plan.searchMethod}.`,
+        ...policyResult.errors.map((error) => `${error.code}: ${error.message}`),
+        ...policyResult.warnings,
       );
+      providersUnavailable.push(...policyResult.unavailableProviders);
+      policyQueries.push(policyResult.trace);
       continue;
     }
 
+    if (route.providers.length === 0) {
+      providersUnavailable.push(`${plan.sourceZone}/${plan.searchMethod}`);
+      warnings.push(
+        `NO_COMPATIBLE_PROVIDER: No configured C1-HF live provider supports ${plan.sourceZone}/${plan.searchMethod}.`,
+      );
+      policyQueries.push({
+        queryId: plan.id,
+        sourceZone: plan.sourceZone,
+        searchMethod: plan.searchMethod,
+        attempts: [],
+        finalDecision: "all_providers_failed",
+      });
+      continue;
+    }
+
+    const directAttempts: ProviderPolicyAttemptV1[] = [];
+    let directOrder = 0;
+    let directSuccess = false;
     for (const provider of route.providers) {
+      directOrder += 1;
+      assertProviderAllowedByPolicy(provider, liveConfiguration);
       const batch = await executeSearchPlan({
         executionId: context.idGenerator.next("execution"),
         plan,
@@ -173,7 +248,16 @@ export async function runDiscovery(
       executionRecords.push(...batch.records);
       warnings.push(...batch.errors.map((error) => `${error.code}: ${error.message}`));
       const record = batch.records[0];
+      if (record?.success) directSuccess = true;
       if (record && !record.success) providersUnavailable.push(provider.id);
+      directAttempts.push(
+        directAttempt({
+          providerId: provider.id,
+          order: directOrder,
+          paid: provider.category === "paid",
+          record,
+        }),
+      );
 
       if (route.behavior === "single") break;
       if (
@@ -184,13 +268,32 @@ export async function runDiscovery(
         break;
       }
     }
+    policyQueries.push({
+      queryId: plan.id,
+      sourceZone: plan.sourceZone,
+      searchMethod: plan.searchMethod,
+      attempts: directAttempts,
+      finalDecision:
+        liveConfiguration.policy === "paid_deep"
+          ? directSuccess
+            ? "paid_fallback_used"
+            : "all_providers_failed"
+          : directSuccess
+            ? "sufficient_free_coverage"
+            : "all_providers_failed",
+      ...(liveConfiguration.policy === "paid_deep"
+        ? { paidFallbackReason: "paid_deep permits immediate paid-provider execution." }
+        : {}),
+    });
   }
 
   if (liveMode) {
     const successful = executionRecords.some((record) => record.success);
     if (executionRecords.length === 0 || !successful) {
       throw new ProviderError(
-        "LIVE_DISCOVERY_ALL_PROVIDERS_FAILED",
+        context.liveConfiguration?.policy === "free_only"
+          ? "FREE_SEARCH_ALL_PROVIDERS_FAILED"
+          : "LIVE_DISCOVERY_ALL_PROVIDERS_FAILED",
         "All selected live discovery providers failed or no configured provider could execute a planned query.",
       );
     }
@@ -235,6 +338,9 @@ export async function runDiscovery(
         "Brave request usage is retained in internal provider telemetry and is not reinterpreted as Tavily credits.",
       );
     }
+    if (context.liveConfiguration?.policy === "free_only") {
+      warnings.push("Free-only policy blocked Tavily and Brave before provider execution.");
+    }
   } else {
     warnings.push("Fixture data only. No live public source was queried.");
   }
@@ -263,10 +369,32 @@ export async function runDiscovery(
     warnings: [...new Set(warnings)],
   };
 
+  const policyTrace = liveMode
+    ? ProviderPolicyTraceV1Schema.parse({
+        schemaVersion: "1.0",
+        artifactKind: "provider_policy_trace.v1",
+        requestId: ir.request.requestId,
+        providerPolicy: context.liveConfiguration?.policy ?? "free_only",
+        queries: policyQueries,
+        paidProviderAttempted: policyQueries.some((query) =>
+          query.attempts.some((attempt) => attempt.paid && attempt.attempted),
+        ),
+        paidFallbackUsed: policyQueries.some(
+          (query) =>
+            query.finalDecision === "paid_fallback_used" &&
+            context.liveConfiguration?.policy === "balanced",
+        ),
+        warnings: [
+          ...new Set(warnings.filter((warning) => /coverage|provider|policy/i.test(warning))),
+        ],
+      })
+    : undefined;
+
   return {
     artifact: SearchResultsArtifactV2Schema.parse(artifact),
     executions: executionRecords,
     providerExecutions,
+    ...(policyTrace === undefined ? {} : { policyTrace }),
     duplicateGroups: deduped.groups.filter((group) => group.duplicateCount > 0).length,
     skippedTemplates: planBuild.skippedTemplates.length,
   };

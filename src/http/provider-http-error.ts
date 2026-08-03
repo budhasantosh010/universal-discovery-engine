@@ -9,6 +9,8 @@ export class ProviderHttpError extends Error {
       rateLimited: boolean;
       statusCode?: number;
       retryAfterMs?: number;
+      contentType?: string;
+      safePreview?: string;
     },
   ) {
     super(message);
@@ -25,6 +27,8 @@ export class ProviderHttpError extends Error {
       retryable: this.details.retryable,
       rateLimited: this.details.rateLimited,
       ...(this.details.statusCode === undefined ? {} : { statusCode: this.details.statusCode }),
+      ...(this.details.contentType === undefined ? {} : { contentType: this.details.contentType }),
+      ...(this.details.safePreview === undefined ? {} : { safePreview: this.details.safePreview }),
     };
   }
 }

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Fixture-only universal discovery infrastructure producing search_results.v2",
+  "description": "Provider-independent discovery infrastructure producing search_results.v2",
   "packageManager": "pnpm@9.15.9",
   "engines": {
     "node": ">=24.0.0"
@@ -18,10 +18,12 @@
     "discover": "tsx src/cli/index.ts",
     "providers:doctor": "tsx src/cli/providers-doctor.ts",
     "test:live": "vitest run tests/live",
+    "test:live:free": "vitest run tests/live/free-providers.test.ts",
     "benchmark": "tsx src/benchmarks/index.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {
+    "node-html-parser": "9.0.0",
     "zod": "4.4.3"
   },
   "devDependencies": {

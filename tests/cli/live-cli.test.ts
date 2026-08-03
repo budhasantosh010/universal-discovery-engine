@@ -118,6 +118,7 @@ describe("live CLI mode", () => {
     );
     const run = await runDiscoveryFromFile(requestPath, outputPath, {
       providerMode: "live_search",
+      providerPolicy: "paid_deep",
       environment: {
         DISCOVERY_TAVILY_API_KEY: tavilySecret,
         DISCOVERY_BRAVE_API_KEY: braveSecret,
@@ -132,7 +133,7 @@ describe("live CLI mode", () => {
     const artifact = SearchResultsArtifactV2Schema.parse(
       JSON.parse(await readFile(outputPath, "utf8")) as unknown,
     );
-    expect(artifact.discoveryMode).toBe("balanced");
+    expect(artifact.discoveryMode).toBe("paid_deep");
     expect(artifact.summary.providersUsed).not.toContain("fixture_search_provider");
     const telemetryPath = telemetryOutputPath(outputPath);
     const telemetrySource = await readFile(telemetryPath, "utf8");

@@ -9,6 +9,7 @@ function configuration(overrides: Record<string, string | undefined> = {}) {
   return parseLiveProviderConfiguration(
     {
       DISCOVERY_PROVIDER_MODE: "live_search",
+      DISCOVERY_LIVE_PROVIDER_POLICY: "paid_deep",
       DISCOVERY_LIVE_PROVIDERS:
         "hacker_news_algolia,hacker_news_firebase,tavily_search,brave_web_search",
       DISCOVERY_TAVILY_API_KEY: "fake-tavily-secret",

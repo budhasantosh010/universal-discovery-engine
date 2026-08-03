@@ -9,24 +9,32 @@ export interface RuntimeSchema<T> {
   parse(value: unknown): T;
 }
 
-export interface ProviderHttpResponse<T> {
-  data: T;
-  statusCode: number;
-  attempts: number;
-  durationMs: number;
-  rateLimited: boolean;
-}
-
-export interface ProviderHttpRequest<T> {
+interface ProviderHttpRequestBase {
   providerId: string;
   url: string;
   method?: "GET" | "POST";
   headers?: Readonly<Record<string, string>>;
   body?: string;
   signal?: AbortSignal;
-  schema: RuntimeSchema<T>;
+  timeoutMs?: number;
   maxResponseBytes?: number;
+  expectedContentTypes?: readonly string[];
   beforeAttempt?: (attempt: number) => void | Promise<void>;
+}
+
+export interface ProviderHttpRequest<T> extends ProviderHttpRequestBase {
+  schema: RuntimeSchema<T>;
+}
+
+export type ProviderHttpTextRequest = ProviderHttpRequestBase;
+
+export interface ProviderHttpResponse<T> {
+  data: T;
+  statusCode: number;
+  attempts: number;
+  durationMs: number;
+  rateLimited: boolean;
+  contentType?: string;
 }
 
 export interface ProviderHttpClientOptions {
@@ -38,12 +46,43 @@ export interface ProviderHttpClientOptions {
   now?: () => number;
 }
 
+interface ResponseBytes {
+  bytes: Uint8Array;
+  statusCode: number;
+  contentType?: string;
+}
+
 function retryAfterMilliseconds(value: string | null, now: number): number | undefined {
   if (value === null) return undefined;
   const seconds = Number(value);
   if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000);
   const date = Date.parse(value);
   return Number.isFinite(date) ? Math.max(0, date - now) : undefined;
+}
+
+function safeResponsePreview(bytes: Uint8Array): string | undefined {
+  const decoded = new TextDecoder().decode(bytes.slice(0, 512));
+  let withoutControlCharacters = "";
+  for (const character of decoded) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code === 9 || code === 10 || code === 13 || (code >= 32 && code !== 127)) {
+      withoutControlCharacters += character;
+    }
+  }
+  const safe = withoutControlCharacters
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+  return safe.length === 0 ? undefined : safe;
+}
+
+function contentTypeMatches(actual: string | undefined, expected: readonly string[]): boolean {
+  if (actual === undefined) return false;
+  const normalized = actual.toLowerCase();
+  return expected.some((entry) => normalized.includes(entry.toLowerCase()));
 }
 
 export class ProviderHttpClient {
@@ -64,6 +103,53 @@ export class ProviderHttpClient {
   }
 
   async requestJson<T>(input: ProviderHttpRequest<T>): Promise<ProviderHttpResponse<T>> {
+    return await this.#request(input, (response) => {
+      let untrusted: unknown;
+      try {
+        untrusted = JSON.parse(new TextDecoder().decode(response.bytes)) as unknown;
+      } catch {
+        const preview = safeResponsePreview(response.bytes);
+        throw new ProviderHttpError(
+          "PROVIDER_RESPONSE_INVALID_JSON",
+          `${input.providerId} returned invalid JSON.`,
+          {
+            providerId: input.providerId,
+            attempts: 1,
+            retryable: false,
+            rateLimited: false,
+            statusCode: response.statusCode,
+            ...(response.contentType === undefined ? {} : { contentType: response.contentType }),
+            ...(preview === undefined ? {} : { safePreview: preview }),
+          },
+        );
+      }
+      try {
+        return input.schema.parse(untrusted);
+      } catch {
+        throw new ProviderHttpError(
+          "PROVIDER_RESPONSE_SCHEMA_MISMATCH",
+          `${input.providerId} returned an unexpected response shape.`,
+          {
+            providerId: input.providerId,
+            attempts: 1,
+            retryable: false,
+            rateLimited: false,
+            statusCode: response.statusCode,
+            ...(response.contentType === undefined ? {} : { contentType: response.contentType }),
+          },
+        );
+      }
+    });
+  }
+
+  async requestText(input: ProviderHttpTextRequest): Promise<ProviderHttpResponse<string>> {
+    return await this.#request(input, (response) => new TextDecoder().decode(response.bytes));
+  }
+
+  async #request<T>(
+    input: ProviderHttpRequestBase,
+    parse: (response: ResponseBytes) => T,
+  ): Promise<ProviderHttpResponse<T>> {
     const startedAt = this.#now();
     let rateLimited = false;
     let lastError: ProviderHttpError | undefined;
@@ -72,16 +158,22 @@ export class ProviderHttpClient {
       await input.beforeAttempt?.(attempt);
       try {
         const response = await this.#limiter.run(() => this.#attempt(input, attempt));
+        const data = parse(response);
         return {
-          ...response,
+          data,
+          statusCode: response.statusCode,
           attempts: attempt,
           durationMs: Math.max(0, this.#now() - startedAt),
           rateLimited,
+          ...(response.contentType === undefined ? {} : { contentType: response.contentType }),
         };
       } catch (error) {
         const providerError =
           error instanceof ProviderHttpError
-            ? error
+            ? new ProviderHttpError(error.code, error.message, {
+                ...error.details,
+                attempts: Math.max(attempt, error.details.attempts),
+              })
             : new ProviderHttpError(
                 "PROVIDER_NETWORK_FAILURE",
                 `The ${input.providerId} request could not be completed.`,
@@ -110,16 +202,13 @@ export class ProviderHttpClient {
     );
   }
 
-  async #attempt<T>(
-    input: ProviderHttpRequest<T>,
-    attempt: number,
-  ): Promise<Omit<ProviderHttpResponse<T>, "attempts" | "durationMs" | "rateLimited">> {
+  async #attempt(input: ProviderHttpRequestBase, attempt: number): Promise<ResponseBytes> {
     const controller = new AbortController();
     const timeoutState = { timedOut: false };
     const timeout = setTimeout(() => {
       timeoutState.timedOut = true;
       controller.abort();
-    }, this.#timeoutMs);
+    }, input.timeoutMs ?? this.#timeoutMs);
     const onAbort = () => controller.abort();
     input.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -149,6 +238,25 @@ export class ProviderHttpClient {
         );
       }
 
+      const contentType = response.headers.get("content-type")?.trim() || undefined;
+      if (
+        input.expectedContentTypes !== undefined &&
+        !contentTypeMatches(contentType, input.expectedContentTypes)
+      ) {
+        throw new ProviderHttpError(
+          "PROVIDER_RESPONSE_CONTENT_TYPE_INVALID",
+          `${input.providerId} returned an unexpected content type.`,
+          {
+            providerId: input.providerId,
+            attempts: attempt,
+            retryable: false,
+            rateLimited: false,
+            statusCode: response.status,
+            ...(contentType === undefined ? {} : { contentType }),
+          },
+        );
+      }
+
       const declaredLength = Number(response.headers.get("content-length") ?? "0");
       const maximumBytes = input.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
       if (Number.isFinite(declaredLength) && declaredLength > maximumBytes) {
@@ -161,10 +269,11 @@ export class ProviderHttpClient {
             retryable: false,
             rateLimited: false,
             statusCode: response.status,
+            ...(contentType === undefined ? {} : { contentType }),
           },
         );
       }
-      const bytes = await response.arrayBuffer();
+      const bytes = new Uint8Array(await response.arrayBuffer());
       if (bytes.byteLength > maximumBytes) {
         throw new ProviderHttpError(
           "PROVIDER_RESPONSE_TOO_LARGE",
@@ -175,41 +284,15 @@ export class ProviderHttpClient {
             retryable: false,
             rateLimited: false,
             statusCode: response.status,
+            ...(contentType === undefined ? {} : { contentType }),
           },
         );
       }
-
-      let untrusted: unknown;
-      try {
-        untrusted = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
-      } catch {
-        throw new ProviderHttpError(
-          "PROVIDER_RESPONSE_INVALID_JSON",
-          `${input.providerId} returned invalid JSON.`,
-          {
-            providerId: input.providerId,
-            attempts: attempt,
-            retryable: false,
-            rateLimited: false,
-            statusCode: response.status,
-          },
-        );
-      }
-      try {
-        return { data: input.schema.parse(untrusted), statusCode: response.status };
-      } catch {
-        throw new ProviderHttpError(
-          "PROVIDER_RESPONSE_SCHEMA_MISMATCH",
-          `${input.providerId} returned an unexpected response shape.`,
-          {
-            providerId: input.providerId,
-            attempts: attempt,
-            retryable: false,
-            rateLimited: false,
-            statusCode: response.status,
-          },
-        );
-      }
+      return {
+        bytes,
+        statusCode: response.status,
+        ...(contentType === undefined ? {} : { contentType }),
+      };
     } catch (error) {
       if (error instanceof ProviderHttpError) throw error;
       if (input.signal?.aborted) {

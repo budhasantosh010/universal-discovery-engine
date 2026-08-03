@@ -1,11 +1,21 @@
-import type { LiveProviderConfiguration } from "../config/index.js";
+import type {
+  FreeSearchProviderId,
+  LiveProviderConfiguration,
+  LiveProviderId,
+  PaidProviderId,
+} from "../config/index.js";
 import type { SearchExecutionPlanV1 } from "../contracts/index.js";
 import type { DiscoveryProvider } from "./discovery-provider.js";
+import { ProviderError } from "./provider-error.js";
 import type { ProviderRegistry } from "./provider-registry.js";
 
 export interface ProviderRoute {
   providers: DiscoveryProvider[];
-  behavior: "single" | "fallback" | "fanout";
+  freeProviders: DiscoveryProvider[];
+  paidProviders: DiscoveryProvider[];
+  freeProviderOrder: FreeSearchProviderId[];
+  paidProviderOrder: PaidProviderId[];
+  behavior: "single" | "fallback" | "fanout" | "policy";
   minimumUsefulResults: number;
 }
 
@@ -17,6 +27,11 @@ const BROAD_SOURCE_ZONES = new Set([
   "industry_publications",
   "news_media",
 ]);
+const FREE_LADDER: FreeSearchProviderId[] = [
+  "searxng_search",
+  "duckduckgo_html_search",
+  "startpage_html_search",
+];
 
 function compatible(provider: DiscoveryProvider, plan: SearchExecutionPlanV1): boolean {
   return (
@@ -26,7 +41,7 @@ function compatible(provider: DiscoveryProvider, plan: SearchExecutionPlanV1): b
 }
 
 function configuredProvider(
-  providerId: "hacker_news_algolia" | "tavily_search" | "brave_web_search",
+  providerId: LiveProviderId,
   plan: SearchExecutionPlanV1,
   registry: ProviderRegistry,
   configuration: LiveProviderConfiguration,
@@ -34,6 +49,26 @@ function configuredProvider(
   if (!configuration.enabledProviders.includes(providerId)) return undefined;
   const provider = registry.get(providerId);
   return provider && compatible(provider, plan) ? provider : undefined;
+}
+
+export function assertProviderAllowedByPolicy(
+  provider: DiscoveryProvider,
+  configuration: LiveProviderConfiguration,
+): void {
+  if (configuration.policy === "free_only" && provider.category === "paid") {
+    throw new ProviderError(
+      "PAID_PROVIDER_BLOCKED_BY_POLICY",
+      `${provider.id} is paid and cannot execute under free_only policy.`,
+      provider.id,
+    );
+  }
+}
+
+function paidOrder(configuration: LiveProviderConfiguration): PaidProviderId[] {
+  if (configuration.broadProviderStrategy === "brave_first") {
+    return ["brave_web_search", "tavily_search"];
+  }
+  return ["tavily_search", "brave_web_search"];
 }
 
 export function routeProviders(
@@ -47,29 +82,74 @@ export function routeProviders(
     (plan.sourceZone === "social_posts" && explicitHackerNews)
   ) {
     const hackerNews = configuredProvider("hacker_news_algolia", plan, registry, configuration);
+    const providers = hackerNews ? [hackerNews] : [];
     return {
-      providers: hackerNews ? [hackerNews] : [],
+      providers,
+      freeProviders: providers,
+      paidProviders: [],
+      freeProviderOrder: [],
+      paidProviderOrder: [],
       behavior: "single",
       minimumUsefulResults: 1,
     };
   }
 
   if (!BROAD_SOURCE_ZONES.has(plan.sourceZone)) {
-    return { providers: [], behavior: "single", minimumUsefulResults: 1 };
+    return {
+      providers: [],
+      freeProviders: [],
+      paidProviders: [],
+      freeProviderOrder: [],
+      paidProviderOrder: [],
+      behavior: "single",
+      minimumUsefulResults: 1,
+    };
   }
-  const tavily = configuredProvider("tavily_search", plan, registry, configuration);
-  const brave = configuredProvider("brave_web_search", plan, registry, configuration);
-  const providers = [tavily, brave].filter((provider): provider is DiscoveryProvider =>
-    Boolean(provider),
+
+  const freeProviderOrder = FREE_LADDER.filter((providerId) =>
+    configuration.enabledProviders.includes(providerId),
   );
-  if (configuration.broadProviderStrategy === "fanout") {
-    return { providers, behavior: "fanout", minimumUsefulResults: 2 };
+  const freeProviders = freeProviderOrder
+    .map((providerId) => configuredProvider(providerId, plan, registry, configuration))
+    .filter((provider): provider is DiscoveryProvider => Boolean(provider));
+  const paidProviderOrder = paidOrder(configuration).filter((providerId) =>
+    configuration.enabledProviders.includes(providerId),
+  );
+  const paidProviders = paidProviderOrder
+    .map((providerId) => configuredProvider(providerId, plan, registry, configuration))
+    .filter((provider): provider is DiscoveryProvider => Boolean(provider));
+
+  if (configuration.policy === "free_only") {
+    return {
+      providers: freeProviders,
+      freeProviders,
+      paidProviders: [],
+      freeProviderOrder,
+      paidProviderOrder,
+      behavior: "policy",
+      minimumUsefulResults: configuration.usefulCoverage.minimumAcceptedResults,
+    };
   }
-  const ordered =
-    configuration.broadProviderStrategy === "brave_first" ? [brave, tavily] : [tavily, brave];
+  if (configuration.policy === "balanced") {
+    return {
+      providers: [...freeProviders, ...paidProviders],
+      freeProviders,
+      paidProviders,
+      freeProviderOrder,
+      paidProviderOrder,
+      behavior: "policy",
+      minimumUsefulResults: configuration.usefulCoverage.minimumAcceptedResults,
+    };
+  }
+
+  const behavior = configuration.broadProviderStrategy === "fanout" ? "fanout" : "fallback";
   return {
-    providers: ordered.filter((provider): provider is DiscoveryProvider => Boolean(provider)),
-    behavior: "fallback",
+    providers: paidProviders,
+    freeProviders,
+    paidProviders,
+    freeProviderOrder,
+    paidProviderOrder,
+    behavior,
     minimumUsefulResults: 2,
   };
 }

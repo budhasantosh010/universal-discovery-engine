@@ -316,3 +316,79 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Split command results into simple intermediate boolean variables and reran the same audit.<br>
 **Status:** Resolved; the corrected audit proved both secret paths ignored, originals preserved, no exact key value in tracked files/diff/non-secret tree, no frozen-contract or lockfile change, and no forbidden runtime imports.<br>
 **One-line solution:** Store shell-command outcomes before formatting audit output instead of nesting commands inside expression syntax.
+
+### 27. First C1-HF typecheck exposed exact-optional and doctor-contract drift
+
+**What:** The first C1-HF compile reported optional-property construction errors, outdated SearXNG plan fields, and old Provider Doctor test assumptions.<br>
+**Where:** Live-provider configuration, HTTP error metadata, SearXNG request mapping, and `tests/doctor/provider-doctor.test.ts`.<br>
+**When:** Immediately after the policy, health-report, free-provider, and HTTP foundation was wired.<br>
+**Why:** The repository enables `exactOptionalPropertyTypes`; the old doctor returned an array, while Doctor V2 returns `provider_health_report.v1`; the plan contract uses `languages`, not a singular language or temporal field.<br>
+**How:** TypeScript reported ten precise compile errors without any runtime execution.<br>
+**Tried:** Built optional objects through conditional spreads, cached the validated SearXNG URL, mapped the current plan fields, and rewrote doctor tests around the V2 report.<br>
+**Status:** Resolved; strict TypeScript passes.<br>
+**One-line solution:** Treat runtime schemas and exact optional types as the source of truth when evolving additive contracts.
+
+### 28. Legacy C1-H tests assumed paid-first live execution without a policy
+
+**What:** Ten existing tests failed after the live policy default changed to `free_only`.<br>
+**Where:** Live CLI, runner, router, and configuration tests.<br>
+**When:** First full regression suite after introducing C1-HF policy defaults.<br>
+**Why:** C1-H previously treated live search as paid routing by default; C1-HF intentionally defaults live policy to free-only while preserving paid behavior under explicit `paid_deep`.<br>
+**How:** Paid-provider tests entered the free ladder and correctly reported `FREE_SEARCH_ALL_PROVIDERS_FAILED`; router tests received policy routing instead of paid fallback/fanout.<br>
+**Tried:** Marked legacy paid-routing scenarios explicitly `paid_deep`, retained their original assertions, and added separate free-only/balanced tests.<br>
+**Status:** Resolved; all previous tests and new policy tests pass.<br>
+**One-line solution:** Encode the intended provider policy explicitly in tests instead of relying on a superseded implicit default.
+
+### 29. Startpage parser stopped at the result-title anchor
+
+**What:** The parser extracted the Startpage title and URL but omitted the nearby description.<br>
+**Where:** `resultContainer` in the Startpage HTML parser.<br>
+**When:** First sanitized Startpage fixture test.<br>
+**Why:** The anchor's own class contained the word `result`, so upward traversal returned the anchor instead of its surrounding result card.<br>
+**How:** The focused test received an object without the expected snippet while every other field was correct.<br>
+**Tried:** Began semantic container traversal at the anchor's parent and retained the bounded ancestor search.<br>
+**Status:** Resolved; dynamic-class, description, script/style, challenge, zero-result, and drift tests pass.<br>
+**One-line solution:** Search for the semantic result container above the title anchor, not on the anchor itself.
+
+### 30. Initial C1-HF lint reported thirteen mechanical violations
+
+**What:** Zero-warning lint found a control-character regex, unnecessary async callbacks and assertions, a string spread, one unused import, and unsafe test matchers.<br>
+**Where:** Shared HTTP preview cleanup, free HTML text cleanup, Startpage traversal, policy executor, and focused provider tests.<br>
+**When:** After all new C1-HF unit tests first passed.<br>
+**Why:** Behavior and type tests do not enforce repository-specific static rules such as `no-control-regex`, Unicode-safe iteration, and strict matcher typing.<br>
+**How:** ESLint reported thirteen errors and zero warnings.<br>
+**Tried:** Replaced control regex/string spread with `for...of` code-point filtering, made parser callbacks synchronous, removed redundant casts/imports, and asserted provider codes through typed catch blocks.<br>
+**Status:** Resolved; lint and TypeScript pass with zero warnings.<br>
+**One-line solution:** Use explicit Unicode-safe cleanup and typed error assertions rather than lint suppressions.
+
+### 31. Query-level provider failure initially aborted otherwise viable runs
+
+**What:** The first policy executor threw immediately when every provider failed for one query.<br>
+**Where:** `executePolicyRoute` free-only and balanced terminal branches.<br>
+**When:** Preparing the real live-free artifact proof.<br>
+**Why:** All-provider failure belongs at the whole-run boundary; another planned query may succeed through HN or a different source zone.<br>
+**How:** Static flow review showed a blocked broad-web plan could discard earlier or later valid provider work.<br>
+**Tried:** Returned an `all_providers_failed` query trace with warnings, then kept the existing runner-level check that fails only when no selected live provider succeeds anywhere in the run.<br>
+**Status:** Resolved; query outcomes are preserved and run-level failure remains honest.<br>
+**One-line solution:** Classify provider exhaustion per query, but decide fatal all-provider failure across the complete run.
+
+### 32. Free HTML providers remain network-dependent
+
+**Limitation:** DuckDuckGo and Startpage may rate-limit, challenge, block, or change HTML structure based on network and time.<br>
+**Where:** Opt-in free live probes and real free-only discovery.<br>
+**Why:** They expose public HTML search pages rather than a versioned structured API.<br>
+**How:** The system may report `challenge_detected`, `schema_drift`, `rate_limited`, or `network_blocked` even when the implementation is correct.<br>
+**Mitigation:** Use deterministic sanitized fixtures offline, diagnose live outcomes safely, continue the provider ladder, and never bypass challenges.<br>
+**Status:** Permanent provider limitation.<br>
+**One-line solution:** Treat HTML search as a replaceable best-effort provider and preserve honest fallback and coverage diagnostics.
+
+### 33. First ignored `.env.local` settings update was parsed by PowerShell
+
+**What:** The first command intended to add non-secret C1-HF provider settings stopped before execution.<br>
+**Where:** Local release orchestration for Project A `.env.local`.<br>
+**When:** Before Doctor V2 free-live probes.<br>
+**Why:** PowerShell interpreted JavaScript regex text containing `${}` inside the inline `node -e` command.<br>
+**How:** PowerShell reported an empty variable reference; the Node process never started and the file was not read or written.<br>
+**Tried:** Replaced the inline JavaScript with native PowerShell regex replacement that updates only named non-secret settings and prints only a status marker.<br>
+**Status:** Resolved; keys were never printed or modified, DuckDuckGo and Startpage became configured, and Doctor V2 probed them successfully.<br>
+**One-line solution:** Use native shell-safe configuration edits for ignored env files and never embed another language's interpolation syntax in PowerShell strings.

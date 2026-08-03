@@ -23,6 +23,7 @@ export const LiveProviderExecutionRecordV1Schema = z
         tavilyCredits: z.number().nonnegative().optional(),
         braveRequests: z.number().int().nonnegative().optional(),
         hnRequests: z.number().int().nonnegative().optional(),
+        freeRequests: z.number().int().nonnegative().optional(),
       })
       .strict()
       .optional(),

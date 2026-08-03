@@ -9,6 +9,9 @@ export class LiveProviderBudget {
     this.#limits = {
       hacker_news_algolia: configuration.budgets.hackerNewsAlgoliaRequests,
       hacker_news_firebase: configuration.budgets.hackerNewsFirebaseItems,
+      searxng_search: configuration.budgets.searxngRequests,
+      duckduckgo_html_search: configuration.budgets.duckDuckGoRequests,
+      startpage_html_search: configuration.budgets.startpageRequests,
       tavily_search: configuration.budgets.tavilyRequests,
       brave_web_search: configuration.budgets.braveRequests,
     };

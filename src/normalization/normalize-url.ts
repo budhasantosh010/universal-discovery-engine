@@ -6,6 +6,8 @@ const TRACKING_KEYS = new Set([
   "utm_content",
   "gclid",
   "fbclid",
+  "mc_cid",
+  "mc_eid",
 ]);
 
 export function normalizeUrl(value: string): string {

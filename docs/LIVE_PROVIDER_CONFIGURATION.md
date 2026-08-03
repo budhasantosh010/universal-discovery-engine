@@ -1,93 +1,101 @@
 # Live provider configuration
 
-C1-H adds an explicit live-search layer while keeping fixture execution as the default.
+C1-HF keeps fixture execution as the default and separates execution mode from live provider policy.
 
-## Secret files
+## Defaults
 
-Create a root `.env.local` that is never committed:
+```text
+DISCOVERY_PROVIDER_MODE=fixture_only
+DISCOVERY_LIVE_PROVIDER_POLICY=free_only
+```
+
+Normal tests and CLI runs perform no network calls unless `live_search` is explicitly selected.
+
+## Provider policy
+
+```text
+free_only
+→ HN + SearXNG + DuckDuckGo + Startpage
+→ Tavily and Brave blocked before execution
+
+balanced
+→ free ladder first
+→ paid fallback only after useful-coverage failure
+
+paid_deep
+→ paid strategy may execute immediately
+```
+
+## Complete non-secret configuration
+
+```text
+DISCOVERY_LIVE_PROVIDERS=hacker_news_algolia,hacker_news_firebase,searxng_search,duckduckgo_html_search,startpage_html_search,tavily_search,brave_web_search
+
+DISCOVERY_HTTP_TIMEOUT_MS=15000
+DISCOVERY_HTTP_MAX_ATTEMPTS=2
+DISCOVERY_HTTP_CONCURRENCY=3
+DISCOVERY_LIVE_MAX_QUERIES=4
+DISCOVERY_MAX_RESULTS_PER_PROVIDER=8
+
+DISCOVERY_HN_ALGOLIA_MAX_REQUESTS_PER_RUN=4
+DISCOVERY_HN_FIREBASE_MAX_ITEMS_PER_RUN=8
+
+DISCOVERY_SEARXNG_URL=
+DISCOVERY_SEARXNG_TIMEOUT_MS=15000
+DISCOVERY_SEARXNG_MAX_REQUESTS_PER_RUN=4
+
+DISCOVERY_DDG_ENABLED=true
+DISCOVERY_DDG_TIMEOUT_MS=15000
+DISCOVERY_DDG_MAX_REQUESTS_PER_RUN=3
+
+DISCOVERY_STARTPAGE_ENABLED=true
+DISCOVERY_STARTPAGE_TIMEOUT_MS=15000
+DISCOVERY_STARTPAGE_MAX_REQUESTS_PER_RUN=3
+
+DISCOVERY_FREE_SEARCH_MIN_RESULTS=5
+DISCOVERY_FREE_SEARCH_MIN_UNIQUE_DOMAINS=3
+DISCOVERY_FREE_SEARCH_MAX_DUPLICATE_RATIO=0.70
+DISCOVERY_FREE_SEARCH_MIN_RELEVANT_RATIO=0.40
+DISCOVERY_FREE_SEARCH_MAX_HTML_BYTES=2097152
+DISCOVERY_FREE_SEARCH_MAX_JSON_BYTES=2097152
+
+DISCOVERY_TAVILY_MAX_REQUESTS_PER_RUN=3
+DISCOVERY_BRAVE_MAX_REQUESTS_PER_RUN=3
+DISCOVERY_TAVILY_SEARCH_DEPTH=basic
+DISCOVERY_BROAD_PROVIDER_STRATEGY=tavily_first
+```
+
+## Secrets
+
+Paid keys belong only in ignored Project A `.env.local`:
 
 ```text
 DISCOVERY_TAVILY_API_KEY=
 DISCOVERY_BRAVE_API_KEY=
 ```
 
-HN Algolia and HN Firebase require no key. Do not create fictional HN key variables.
-
-The repository ignores:
-
-```text
-.env
-.env.local
-.env.*.local
-src/api keys/
-outputs/live/
-```
-
-Explicit process environment values win over `.env.local`. Library/domain modules do not load environment files; the CLI and provider doctor load the root file once at startup.
-
-## Full configuration
-
-```text
-DISCOVERY_PROVIDER_MODE=fixture_only
-DISCOVERY_LIVE_PROVIDERS=hacker_news_algolia,hacker_news_firebase,tavily_search,brave_web_search
-
-DISCOVERY_HTTP_TIMEOUT_MS=15000
-DISCOVERY_HTTP_MAX_ATTEMPTS=2
-DISCOVERY_HTTP_CONCURRENCY=3
-
-DISCOVERY_LIVE_MAX_QUERIES=4
-DISCOVERY_MAX_RESULTS_PER_PROVIDER=8
-
-DISCOVERY_HN_ALGOLIA_MAX_REQUESTS_PER_RUN=4
-DISCOVERY_HN_FIREBASE_MAX_ITEMS_PER_RUN=8
-DISCOVERY_TAVILY_MAX_REQUESTS_PER_RUN=3
-DISCOVERY_BRAVE_MAX_REQUESTS_PER_RUN=3
-
-DISCOVERY_TAVILY_SEARCH_DEPTH=basic
-DISCOVERY_BROAD_PROVIDER_STRATEGY=tavily_first
-```
+Free providers require no keys. Project B must never receive or forward these keys. Explicit process environment overrides `.env.local`; domain modules never load environment files.
 
 ## Validation
 
-- mode: `fixture_only` or `live_search`;
-- providers: registered C1-H provider IDs only;
-- timeout: positive and no more than 120000 ms;
-- attempts: 1–3;
-- concurrency: 1–5;
-- query/provider budgets: positive bounded integers;
-- Tavily depth: `basic` only;
-- broad strategy: `tavily_first`, `brave_first`, or `fanout`;
-- Tavily key required only when live Tavily is enabled;
-- Brave key required only when live Brave is enabled.
+- policy must be `free_only`, `balanced`, or `paid_deep`;
+- SearXNG URL must be absolute HTTP/HTTPS;
+- timeout range is 1,000–60,000 ms;
+- maximum attempts is 1–2;
+- request budgets are positive bounded integers;
+- coverage ratios are 0–1;
+- result/domain thresholds are nonnegative;
+- response limits are 65,536–10,485,760 bytes;
+- Tavily depth is `basic`;
+- paid keys are required only when the selected policy can execute the enabled paid provider.
 
-Error messages name missing variables but never values.
+Errors name variables and safe codes, never values.
 
-## Modes
+## SearXNG boundary
 
-Fixture mode is automatic:
+`DISCOVERY_SEARXNG_URL` points to an existing instance. When absent, health is `unconfigured`, execution is skipped, and fallback continues. C1-HF does not install or launch SearXNG, Docker, WSL, or services.
 
-```bash
-pnpm discover examples/video-editing.json
-```
-
-Live mode is explicit:
-
-```bash
-pnpm discover examples/video-editing-live.json \
-  --provider-mode live_search \
-  --output outputs/live/video-editing.search-results.v2.json
-```
-
-The CLI converts the frozen request fields only for that execution:
-
-```text
-discoveryMode = balanced
-providerPreference = paid_allowed
-```
-
-The source request file is not modified.
-
-## Provider doctor
+## Doctor
 
 ```bash
 pnpm providers:doctor
@@ -95,51 +103,26 @@ pnpm providers:doctor -- --live
 pnpm providers:doctor -- --live --consume-credit
 ```
 
-The default does no network work. `--live` checks public HN endpoints and Tavily usage without a search request. Brave requires the additional `--consume-credit` flag and performs one count-1 web search.
+- default: registry/configuration/dependency checks, zero network;
+- `--live`: HN and free-provider probes only, zero paid credits;
+- `--consume-credit`: additionally permits one Tavily and one Brave bounded probe.
+
+## CLI
+
+```bash
+pnpm discover <request.json> \
+  --provider-mode live_search \
+  --provider-policy free_only \
+  --output outputs/live/result.search-results.v2.json
+```
+
+The source request file is never modified. The live execution compiles policy-compatible frozen request fields in memory.
 
 ## Live tests
 
 ```powershell
-$env:RUN_LIVE_DISCOVERY_TESTS = "1"
-pnpm test:live
+$env:RUN_LIVE_FREE_PROVIDER_TESTS = "1"
+pnpm test:live:free
 ```
 
-Normal tests skip these calls. The opt-in suite minimizes requests and does not assert volatile titles.
-
-## Retry policy
-
-Retry only:
-
-- network connection failures;
-- HTTP 429;
-- HTTP 500, 502, 503, 504.
-
-Do not retry:
-
-- HTTP 400, 401, 403, 404;
-- invalid configuration;
-- invalid JSON;
-- provider schema mismatch;
-- invalid Brave query.
-
-Maximum C1-H attempts are three by validation and two by default. `Retry-After` is respected when present.
-
-## Coverage and limitations
-
-A live artifact describes exactly which providers and source zones ran. It also states that:
-
-- only search snippets and public result metadata were retrieved;
-- full pages were not crawled or deeply extracted;
-- direct Reddit, LinkedIn, YouTube, job-board, maps, procurement, and review-platform adapters were not used;
-- contacts and identity were not verified;
-- configured providers are not universal web coverage.
-
-## Cost accounting
-
-Tavily basic search is configured and `include_usage` requests API-reported credit usage. Those credits populate V2 `paidCreditsUsed`.
-
-Brave reports request usage rather than Tavily credits. Brave requests, HN requests, and every provider attempt remain in `live_provider_run_telemetry.v1`.
-
-## Next milestone
-
-C1-I may add selective public-page fetching and extraction behind a separate approved boundary. C1-H itself performs no crawling or deep extraction.
+SearXNG is skipped when unconfigured. DuckDuckGo and Startpage may report recognized challenge or schema-drift health states instead of pretending success.

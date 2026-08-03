@@ -4,11 +4,17 @@ import { ProviderHttpClient } from "../http/index.js";
 import {
   BraveClient,
   BraveWebSearchProvider,
+  DuckDuckGoHtmlClient,
+  DuckDuckGoHtmlSearchProvider,
   HackerNewsAlgoliaClient,
   HackerNewsAlgoliaProvider,
   HackerNewsFirebaseClient,
   LiveProviderBudget,
   ProviderRegistry,
+  SearxngClient,
+  SearxngSearchProvider,
+  StartpageHtmlClient,
+  StartpageHtmlSearchProvider,
   TavilyClient,
   TavilySearchProvider,
   type DiscoveryProvider,
@@ -55,8 +61,65 @@ export function createLiveDiscoveryContext(
       ),
     );
   }
-  if (configuration.enabledProviders.includes("tavily_search")) {
-    if (!configuration.tavily.apiKey) throw new Error("Tavily configuration was not validated.");
+  if (
+    configuration.enabledProviders.includes("searxng_search") &&
+    configuration.searxng.baseUrl !== undefined
+  ) {
+    providers.push(
+      new SearxngSearchProvider(
+        new SearxngClient(
+          http,
+          budget,
+          configuration.searxng.baseUrl,
+          configuration.searxng.timeoutMs,
+          configuration.responseLimits.maximumJsonBytes,
+        ),
+        configuration.budgets.maximumResultsPerProvider,
+        executions,
+        () => clock.now(),
+      ),
+    );
+  }
+  if (
+    configuration.enabledProviders.includes("duckduckgo_html_search") &&
+    configuration.duckDuckGo.enabled
+  ) {
+    providers.push(
+      new DuckDuckGoHtmlSearchProvider(
+        new DuckDuckGoHtmlClient(
+          http,
+          budget,
+          configuration.duckDuckGo.timeoutMs,
+          configuration.responseLimits.maximumHtmlBytes,
+        ),
+        configuration.budgets.maximumResultsPerProvider,
+        executions,
+        () => clock.now(),
+      ),
+    );
+  }
+  if (
+    configuration.enabledProviders.includes("startpage_html_search") &&
+    configuration.startpage.enabled
+  ) {
+    providers.push(
+      new StartpageHtmlSearchProvider(
+        new StartpageHtmlClient(
+          http,
+          budget,
+          configuration.startpage.timeoutMs,
+          configuration.responseLimits.maximumHtmlBytes,
+        ),
+        configuration.budgets.maximumResultsPerProvider,
+        executions,
+        () => clock.now(),
+      ),
+    );
+  }
+  if (
+    configuration.enabledProviders.includes("tavily_search") &&
+    configuration.tavily.apiKey !== undefined
+  ) {
     providers.push(
       new TavilySearchProvider(
         new TavilyClient(
@@ -70,8 +133,10 @@ export function createLiveDiscoveryContext(
       ),
     );
   }
-  if (configuration.enabledProviders.includes("brave_web_search")) {
-    if (!configuration.brave.apiKey) throw new Error("Brave configuration was not validated.");
+  if (
+    configuration.enabledProviders.includes("brave_web_search") &&
+    configuration.brave.apiKey !== undefined
+  ) {
     providers.push(
       new BraveWebSearchProvider(
         new BraveClient(

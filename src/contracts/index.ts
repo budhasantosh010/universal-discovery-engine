@@ -8,6 +8,8 @@ export * from "./normalized-discovery-result.js";
 export * from "./provider-breakdown.js";
 export * from "./provider-category.js";
 export * from "./provider-preference.js";
+export * from "./provider-health-report.js";
+export * from "./provider-policy-trace.js";
 export * from "./raw-search-result.js";
 export * from "./retrieval-objective.js";
 export * from "./search-depth.js";

@@ -1,6 +1,7 @@
 import {
   parseLiveProviderConfiguration,
   publicConfigurationFingerprint,
+  type LiveProviderPolicy,
   type ProviderRuntimeMode,
 } from "../config/index.js";
 import { DiscoveryRequestV1Schema, type DiscoveryRequestV1 } from "../contracts/index.js";
@@ -34,17 +35,23 @@ export function telemetryOutputPath(outputPath: string): string {
   return `${outputPath}.provider-executions.v1.json`;
 }
 
-function liveRequest(input: unknown): DiscoveryRequestV1 {
+export function policyTraceOutputPath(outputPath: string): string {
+  return `${outputPath}.provider-policy-trace.v1.json`;
+}
+
+function liveRequest(input: unknown, policy: LiveProviderPolicy): DiscoveryRequestV1 {
   const request = DiscoveryRequestV1Schema.parse(input);
   return DiscoveryRequestV1Schema.parse({
     ...request,
-    discoveryMode: "balanced",
-    providerPreference: "paid_allowed",
+    discoveryMode: policy,
+    providerPreference:
+      policy === "free_only" ? "free_first" : policy === "paid_deep" ? "paid_only" : "paid_allowed",
   });
 }
 
 export interface RunDiscoveryFromFileOptions {
   providerMode?: ProviderRuntimeMode;
+  providerPolicy?: LiveProviderPolicy;
   environment?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
 }
@@ -56,9 +63,10 @@ export async function runDiscoveryFromFile(
 ) {
   const mode = options.providerMode ?? "fixture_only";
   const environment = options.environment ?? process.env;
-  const configuration = parseLiveProviderConfiguration(environment, mode);
+  const configuration = parseLiveProviderConfiguration(environment, mode, options.providerPolicy);
   const untrustedRequest = await readRequestFile(inputPath);
-  const request = mode === "live_search" ? liveRequest(untrustedRequest) : untrustedRequest;
+  const request =
+    mode === "live_search" ? liveRequest(untrustedRequest, configuration.policy) : untrustedRequest;
   const context =
     mode === "live_search"
       ? createLiveDiscoveryContext(configuration)
@@ -70,7 +78,12 @@ export async function runDiscoveryFromFile(
   await writeArtifactAtomically(resolvedOutput, result.artifact);
 
   if (mode !== "live_search") {
-    return { result, outputPath: resolvedOutput, providerMode: mode };
+    return {
+      result,
+      outputPath: resolvedOutput,
+      providerMode: mode,
+      providerPolicy: configuration.policy,
+    };
   }
 
   if (context.liveBudget === undefined) {
@@ -90,11 +103,20 @@ export async function runDiscoveryFromFile(
   });
   const resolvedTelemetry = telemetryOutputPath(resolvedOutput);
   await writeJsonAtomically(resolvedTelemetry, telemetry);
+
+  if (result.policyTrace === undefined) {
+    throw new Error("Live discovery completed without a provider policy trace.");
+  }
+  const resolvedPolicyTrace = policyTraceOutputPath(resolvedOutput);
+  await writeJsonAtomically(resolvedPolicyTrace, result.policyTrace);
   return {
     result,
     outputPath: resolvedOutput,
     providerMode: mode,
+    providerPolicy: configuration.policy,
     telemetryPath: resolvedTelemetry,
     telemetry,
+    policyTracePath: resolvedPolicyTrace,
+    policyTrace: result.policyTrace,
   };
 }

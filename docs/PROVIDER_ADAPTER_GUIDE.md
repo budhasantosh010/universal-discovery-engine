@@ -5,69 +5,102 @@ A provider implements `DiscoveryProvider`, declares a category and `ProviderCapa
 ## Adapter rules
 
 1. Never make undeclared network calls.
-2. Never silently change provider preference or discovery mode.
+2. Keep provider execution mode and provider policy independent.
 3. Preserve query, provider, source-zone, search-method, signal-intent, and URL provenance.
-4. Use the shared HTTP client for timeout, cancellation, response-size, retry, rate-limit, and schema behavior.
-5. Throw structured `ProviderError` or `ProviderHttpError` values with stable safe codes.
-6. Never include request headers, API keys, bearer values, or subscription tokens in errors or telemetry.
-7. Return provider-specific payload only in optional `raw`; downstream code must not depend on it.
-8. Do not score buyer intent, identify contacts, crawl pages, or extract full bodies.
-9. Declare accurate provider category, source zones, methods, freshness, geo, language, pagination, structure, cost model, and risk.
-10. Add request, response-schema, normalization, auth-redaction, retry, budget, routing, failure, live-opt-in, and contract tests.
+4. Use the shared HTTP client for timeout, cancellation, response size, retry, rate limits, and content-type validation.
+5. Throw stable safe `ProviderError` or `ProviderHttpError` codes.
+6. Never include keys, headers, cookies, raw HTML, full bodies, or environment values in errors or telemetry.
+7. Provider `raw` is optional provenance; downstream code must not depend on it.
+8. Do not crawl, extract full pages, score buyers, identify contacts, or bypass provider challenges.
+9. Declare accurate category, zones, methods, freshness, geo, language, structure, cost, and risk.
+10. Add sanitized fixtures, parser/schema, normalization, budget, routing, challenge, drift, and opt-in live tests.
 
-## C1-H registry
+## Registry
 
 ```text
 fixture_search_provider
 hacker_news_algolia
-hacker_news_firebase (supporting item client)
+hacker_news_firebase
+searxng_search
+duckduckgo_html_search
+startpage_html_search
 tavily_search
 brave_web_search
 ```
 
-### Hacker News Algolia
+## Free broad-web adapters
 
-- Public API; no key.
-- First page only.
-- Relevance endpoint for ordinary queries; date endpoint for freshness-weighted signals.
-- Deterministic `comment`, `ask_hn`, and `show_hn` tags only when applicable.
-- Stories and comments normalize into existing V2 result fields.
-- HTML/script/style/control characters are removed and snippets are length-bounded.
+### SearXNG
 
-### Hacker News Firebase
+- Uses a configured existing instance only.
+- `GET <baseUrl>/search?q=<query>&format=json`.
+- Optional language is sent only when present in the plan.
+- Requires an object with `results: array`.
+- Accepts only non-empty titles and HTTP/HTTPS URLs.
+- Publication date is emitted only when safely parseable.
+- Valid zero results are not a failure.
+- Missing URL is `unconfigured`; never install or launch an instance.
 
-- Public API; no key.
-- Fetches only selected Algolia item IDs.
-- No recursive child traversal, user crawling, or max-item backward walking.
-- Deleted, dead, null, malformed, or failed items do not remove the Algolia result.
+### DuckDuckGo HTML
+
+- Uses `https://html.duckduckgo.com/html/` with one GET request and no pagination.
+- Uses tolerant DOM selectors for organic anchors and snippets.
+- Unwraps only the known `uddg` redirect parameter.
+- Rejects internal navigation, ads, empty titles, and non-HTTP URLs.
+- Detects CAPTCHA/automated-query/interstitial pages and returns `DDG_CHALLENGE_DETECTED`.
+- Never attempts bypass or cookie harvesting.
+
+### Startpage HTML
+
+- Uses `https://www.startpage.com/sp/search?query=...` with no pagination.
+- Uses semantic selector fragments such as result title/link/description rather than one generated class.
+- Removes script/style elements and control characters before text extraction.
+- Detects challenge pages and schema drift separately from legitimate zero results.
+
+HTML adapters use `node-html-parser`. Global regex parsing is prohibited; regex is limited to known redirects, challenge markers, and cleanup.
+
+## Paid and HN adapters
+
+### Hacker News Algolia/Firebase
+
+Algolia performs bounded public search. Firebase enriches only selected item IDs and never recursively traverses comments.
 
 ### Tavily
 
-- `Authorization: Bearer` is constructed only in memory.
-- C1-H permits basic general search only.
-- `auto_parameters`, generated answers, raw content, images, extraction, crawl, map, and research remain disabled.
-- `include_usage` is enabled solely to receive API-reported credits for accurate accounting.
-- Explicit ISO country codes are deterministically converted to country names accepted by Tavily; no geography is invented.
+Basic search only. Keys exist only in in-memory headers. Usage credits come from the provider response. Extract/Crawl/Map/Research remain excluded.
 
 ### Brave
 
-- Uses only the web search endpoint and `X-Subscription-Token`.
-- Query must be non-empty, at most 400 characters, and at most 50 words.
-- Result count is bounded and there is no pagination.
-- Only `web.results` are normalized.
-- Relative age strings are not treated as exact publication timestamps.
-- Brave request counts stay in internal telemetry and are not called Tavily credits.
+Web search only. Request counts stay in telemetry and are never reinterpreted as Tavily credits.
 
-## Routing policy
+## Routing
 
-Do not send every plan to every provider.
+```text
+HN plans → Algolia → bounded Firebase enrichment
 
-- HN-relevant community/developer plans → HN Algolia, then selected Firebase enrichment.
-- General/company/publication/news plans → configured broad strategy.
-- Unsupported zones → coverage gap.
-- `tavily_first` and `brave_first` use ordered fallback.
-- `fanout` is for explicitly capped comparison/dedupe runs only.
+free_only broad web
+→ SearXNG → DDG → Startpage
+
+balanced broad web
+→ complete free ladder → useful coverage → existing paid strategy if needed
+
+paid_deep broad web
+→ existing tavily_first/brave_first/fanout strategy
+```
+
+Before execution the router verifies category/policy compatibility, capability support, budget availability, and configuration. A paid provider under `free_only` raises `PAID_PROVIDER_BLOCKED_BY_POLICY` before its HTTP client can run.
+
+## URL normalization
+
+Unwrap provider redirects first, then canonicalize scheme/host case, default ports, fragments, trailing slash, and known tracking parameters only:
+
+```text
+utm_source utm_medium utm_campaign utm_term utm_content
+gclid fbclid mc_cid mc_eid
+```
+
+Do not delete arbitrary query parameters.
 
 ## Partial failure
 
-One provider failure does not discard successful providers. Preserve the safe error, mark coverage incomplete, and continue when possible. If all attempted providers fail, throw `LIVE_DISCOVERY_ALL_PROVIDERS_FAILED`.
+One provider failure is recorded and the ladder continues. Query-level all-provider failure may coexist with successful plans. Run-level failure is emitted only when no selected live provider succeeds. Successful zero results and insufficient coverage remain distinct outcomes.

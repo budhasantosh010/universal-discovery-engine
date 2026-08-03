@@ -1,46 +1,43 @@
 # Universal Discovery Engine
 
-A standalone discovery infrastructure project. It compiles structured discovery requests, loads composable domain packs, plans searches, routes plans through replaceable providers, normalizes and deduplicates results, audits coverage, and writes validated `search_results.v2` artifacts.
+Provider-independent discovery infrastructure that compiles `discovery_request.v1`, plans searches, routes replaceable providers, normalizes and deduplicates results, reports coverage honestly, and writes validated `search_results.v2` artifacts.
 
-The safe default remains deterministic fixture execution. C1-H adds an explicit opt-in live search mode for Hacker News Algolia, bounded Hacker News Firebase item enrichment, Tavily basic search, and Brave Web Search.
-
-## Runtime modes
+Fixture execution remains the default. C1-HF adds explicit live-provider policies and a free broad-web ladder:
 
 ```text
-fixture_only
-→ version-controlled fixture provider
-→ no network calls
-→ deterministic regression artifacts
-
-live_search
-→ HN Algolia + bounded Firebase enrichment
-→ Tavily basic search
-→ Brave web search
-→ normalized and deduplicated search snippets
-→ search_results.v2 + redacted provider telemetry sidecar
+SearXNG when configured
+→ DuckDuckGo HTML
+→ Startpage HTML
+→ honest incomplete coverage
 ```
 
-Fixture mode remains the default for normal CLI use, tests, builds, and downstream compatibility checks.
+## Independent modes
 
-## What it does
+```text
+Provider execution mode
+- fixture_only
+- live_search
 
-- validates `discovery_request.v1` input;
-- compiles deterministic subproblems and stable request IDs;
-- merges reusable domain packs;
-- plans source zones, methods, signals, queries, falsification, and stop policies;
-- routes live plans according to source-zone capability and an explicit broad-provider strategy;
-- enforces HTTP timeouts, limited retries, concurrency, per-run query budgets, and provider budgets;
-- normalizes and deduplicates results across providers;
-- preserves provider/query/source-zone/search-method provenance;
-- returns honest coverage gaps and validated `search_results.v2`;
-- writes separate redacted live-provider execution telemetry;
-- runs across fixture industries without industry-specific runner branches.
+Live provider policy
+- free_only
+- balanced
+- paid_deep
+```
 
-## What it does not do
+`free_only` hard-blocks Tavily and Brave before provider execution. `balanced` runs the full free ladder first and calls the existing paid strategy only when deterministic coverage thresholds fail. `paid_deep` permits immediate paid execution while retaining budgets and telemetry.
 
-C1-H does not crawl pages, extract full page bodies, traverse HN comment trees, scrape source-specific sites, run SearXNG, call Tavily Extract/Crawl/Map/Research, use Brave Local/News/Answers, automate browsers, call an LLM, embed text, maintain a database, identify buyers, enrich contacts, send outreach, or import Cluvvi.
+## Providers
 
-Live results are search snippets and public result metadata. They are not verified customers, verified contacts, or complete internet coverage.
+- `fixture_search_provider`
+- `hacker_news_algolia`
+- `hacker_news_firebase`
+- `searxng_search`
+- `duckduckgo_html_search`
+- `startpage_html_search`
+- `tavily_search`
+- `brave_web_search`
+
+SearXNG requires an already-running configured instance. This repository does not install Docker, WSL, Linux services, or SearXNG. DuckDuckGo and Startpage are HTML search adapters with bounded response sizes, challenge detection, schema-drift diagnosis, and no bypass behavior.
 
 ## Install and verify
 
@@ -49,112 +46,128 @@ pnpm install
 pnpm check
 ```
 
-## Secret setup
+Normal tests never make network requests.
 
-Create a root `.env.local` from `.env.example`. Never commit it.
+## Configuration
 
-Required only when the corresponding live provider is enabled:
+Copy `.env.example` to ignored `.env.local`. Free providers require no secrets. Paid keys remain optional unless the selected policy permits and enables their providers.
+
+Important settings:
 
 ```text
-DISCOVERY_TAVILY_API_KEY=
-DISCOVERY_BRAVE_API_KEY=
+DISCOVERY_PROVIDER_MODE=fixture_only
+DISCOVERY_LIVE_PROVIDER_POLICY=free_only
+DISCOVERY_SEARXNG_URL=
+DISCOVERY_DDG_ENABLED=true
+DISCOVERY_STARTPAGE_ENABLED=true
+DISCOVERY_FREE_SEARCH_MIN_RESULTS=5
+DISCOVERY_FREE_SEARCH_MIN_UNIQUE_DOMAINS=3
+DISCOVERY_FREE_SEARCH_MAX_DUPLICATE_RATIO=0.70
+DISCOVERY_FREE_SEARCH_MIN_RELEVANT_RATIO=0.40
 ```
 
-Hacker News Algolia and Firebase require no API key. The repository ignores `.env`, `.env.local`, `.env.*.local`, `src/api keys/`, and `outputs/live/`.
+See `docs/LIVE_PROVIDER_CONFIGURATION.md`.
 
-See `docs/LIVE_PROVIDER_CONFIGURATION.md` for every setting and limit.
+## Commands
 
-## Run fixture discovery
+Fixture:
 
 ```bash
 pnpm discover examples/video-editing.json
-pnpm discover examples/video-editing.json --output outputs/video-editing.search-results.v2.json
 ```
 
-The CLI validates input before execution and writes formatted JSON atomically.
-
-## Run explicit live discovery
+Free only:
 
 ```bash
 pnpm discover examples/video-editing-live.json \
   --provider-mode live_search \
-  --output outputs/live/video-editing.search-results.v2.json
+  --provider-policy free_only \
+  --output outputs/live/free-only.search-results.v2.json
 ```
 
-Live execution writes:
+Balanced:
+
+```bash
+pnpm discover examples/video-editing-live.json \
+  --provider-mode live_search \
+  --provider-policy balanced \
+  --output outputs/live/balanced.search-results.v2.json
+```
+
+Paid deep:
+
+```bash
+pnpm discover examples/video-editing-live.json \
+  --provider-mode live_search \
+  --provider-policy paid_deep \
+  --output outputs/live/paid-deep.search-results.v2.json
+```
+
+Live execution writes three exchange artifacts:
 
 ```text
-outputs/live/video-editing.search-results.v2.json
-outputs/live/video-editing.provider-executions.v1.json
+search_results.v2
+live_provider_run_telemetry.v1
+provider_policy_trace.v1
 ```
 
-The sidecar contains provider timing, attempts, status, result counts, rate-limit state, budgets, and provider-specific usage. It never contains API keys, request headers, or authorization values.
+The policy trace records ordered attempts, skips, failures, coverage metrics, policy blocks, and paid-fallback reasons. It never stores keys, headers, raw HTML, full response bodies, or environment values.
 
-## Provider doctor
+## Provider Doctor V2
 
-Configuration-only; no paid search request:
+Configuration only; zero network requests:
 
 ```bash
 pnpm providers:doctor
 ```
 
-Public HN checks plus Tavily account-usage check; no Brave search request:
+Bounded free probes only:
 
 ```bash
 pnpm providers:doctor -- --live
 ```
 
-Explicitly permit one result-limited Brave web request:
+Explicit paid probes:
 
 ```bash
 pnpm providers:doctor -- --live --consume-credit
 ```
 
-Doctor output is restricted to provider, configured, reachable, status, latency, and a redacted safe error.
+The doctor writes `provider_health_report.v1` and prints only provider ID, configured state, health state, latency, safe error, and suggested fix.
 
-## Opt-in live tests
+## Live tests
 
-Normal `pnpm test` never performs live calls. To run the minimum-request live provider contract tests:
+Paid-provider contracts:
 
 ```powershell
 $env:RUN_LIVE_DISCOVERY_TESTS = "1"
 pnpm test:live
 ```
 
-The live suite performs one HN Algolia query with at most one selected Firebase item enrichment, one Tavily basic search, and one Brave web search, each capped to three results.
+Free-provider contracts:
 
-## Routing and budgets
-
-- HN-relevant community, comment, and developer-ecosystem plans route to HN Algolia.
-- HN Firebase enriches only selected Algolia items; there is no recursive traversal.
-- Broad web plans use `tavily_first`, `brave_first`, or `fanout`.
-- Ordered strategies call the fallback provider only after failure or too few useful results.
-- Fanout is intended only for explicitly capped comparison/deduplication runs.
-- Unsupported zones become coverage gaps rather than silent substitutions.
-- All budgets are hard per-run limits; no pagination or recursion is enabled in C1-H.
-
-## Cost accounting
-
-`search_results.v2.summary.paidCreditsUsed` retains its existing numeric meaning and records only API-reported Tavily credits. Brave request count, HN request count, and provider attempts remain in the live telemetry sidecar. A Brave request is never reinterpreted as a Tavily credit.
-
-## Examples and benchmark
-
-Fixture examples remain under `examples/`. `examples/video-editing-live.json` is a stable two-query proof request that naturally routes one developer-ecosystem query to HN and one company-web query to the configured broad-provider policy.
-
-Run the deterministic architecture portability benchmark with:
-
-```bash
-pnpm benchmark
+```powershell
+$env:RUN_LIVE_FREE_PROVIDER_TESTS = "1"
+pnpm test:live:free
 ```
 
-The benchmark measures fixture contract validity, expected recall and precision, deduplication, source-zone diversity, coverage disclosure, cross-industry execution, and stable ordering. It does not measure live internet quality.
+A missing SearXNG URL skips only its live probe with an explicit reason. DuckDuckGo and Startpage live tests accept either valid normalized results or a recognized challenge/schema-drift diagnosis.
 
-The canonical fixture compatibility artifact remains:
+## Coverage and fallback
 
-```text
-fixtures/video-editing.search-results.v2.json
-```
+Coverage is evaluated after normalization, malformed-result removal, URL normalization, and deduplication. Initial configurable thresholds are:
 
-## Contract boundary
+- at least 5 accepted results;
+- at least 3 unique domains;
+- duplicate ratio no greater than 0.70;
+- relevant-result ratio at least 0.40.
 
-`search_results.v1` remains frozen. This project produces the expanded, non-backward-compatible `search_results.v2` artifact. C1-H does not structurally change V2. Provider-specific HTTP telemetry remains in the separate `live_provider_run_telemetry.v1` sidecar. No V1-to-V2 adapter is implemented.
+These are operating defaults, not universal truth. Successful low coverage remains an honest `search_results.v2` result with warnings. All-provider failure is distinct from valid zero results.
+
+## Security and scope
+
+The engine loads secrets only from Project A's ignored `.env.local` or explicit process environment. Keys never enter CLI arguments, requests, telemetry, traces, logs, screenshots, or committed files.
+
+C1-HF performs search-result retrieval only. It does not crawl pages, extract page bodies, solve CAPTCHAs, rotate proxies, harvest cookies, query Reddit/YouTube/GitHub/jobs, enrich contacts, send outreach, monitor sources, schedule runs, or recursively expand queries.
+
+`search_results.v2` is unchanged. Provider health is stored in `provider_health_report.v1`; routing decisions are stored in `provider_policy_trace.v1`; HTTP usage stays in `live_provider_run_telemetry.v1`.

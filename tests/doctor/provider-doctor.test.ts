@@ -20,7 +20,11 @@ function environment(): NodeJS.ProcessEnv {
   };
 }
 
-describe("provider doctor", () => {
+function jsonResponse(body: string): Response {
+  return new Response(body, { headers: { "content-type": "application/json" } });
+}
+
+describe("provider doctor V2", () => {
   it("rejects unknown options and credit consumption without live mode", () => {
     expect(() => parseProviderDoctorArguments(["--unknown"])).toThrow();
     expect(() => parseProviderDoctorArguments(["--consume-credit"])).toThrow();
@@ -30,66 +34,83 @@ describe("provider doctor", () => {
     });
   });
 
-  it("performs configuration-only checks without network requests by default", async () => {
+  it("produces a configuration-only health report without network requests", async () => {
     const fetchImplementation = vi.fn<typeof fetch>();
-    const args = parseProviderDoctorArguments([]);
-    const results = await runProviderDoctor({
-      args,
+    const report = await runProviderDoctor({
+      args: parseProviderDoctorArguments([]),
       environment: environment(),
-      dependencies: { fetchImplementation },
+      dependencies: { fetchImplementation, nowIso: () => "2026-08-03T00:00:00.000Z" },
     });
     expect(fetchImplementation).not.toHaveBeenCalled();
-    expect(results).toHaveLength(4);
-    expect(providerDoctorSucceeded(results, args)).toBe(true);
-    const output = formatProviderDoctorResults(results);
+    expect(report.artifactKind).toBe("provider_health_report.v1");
+    expect(report.mode).toBe("configuration_only");
+    expect(report.providers).toHaveLength(7);
+    expect(report.paidRequestsConsumed).toBe(0);
+    expect(providerDoctorSucceeded(report)).toBe(true);
+    const output = formatProviderDoctorResults(report);
     expect(output).not.toContain("fake-tavily-doctor-secret");
     expect(output).not.toContain("fake-brave-doctor-secret");
   });
 
-  it("checks public HN and Tavily usage without consuming Brave credit", async () => {
+  it("free live mode probes public providers and consumes no paid request", async () => {
     const fetchImplementation = vi.fn<typeof fetch>().mockImplementation((input) => {
       const url = fetchInputUrl(input);
-      if (url.includes("hn.algolia.com")) return Promise.resolve(new Response('{"hits":[]}'));
-      if (url.includes("maxitem")) return Promise.resolve(new Response("123456"));
-      if (url.includes("api.tavily.com/usage")) {
-        return Promise.resolve(new Response('{"key":{"usage":1}}'));
-      }
+      if (url.includes("hn.algolia.com")) return Promise.resolve(jsonResponse('{"hits":[]}'));
+      if (url.includes("maxitem")) return Promise.resolve(jsonResponse("123456"));
       return Promise.reject(new Error("unexpected request"));
     });
-    const args = parseProviderDoctorArguments(["--live"]);
-    const results = await runProviderDoctor({
-      args,
+    const report = await runProviderDoctor({
+      args: parseProviderDoctorArguments(["--live"]),
       environment: environment(),
-      dependencies: { fetchImplementation, delay: () => Promise.resolve(), now: () => 100 },
+      dependencies: {
+        fetchImplementation,
+        delay: () => Promise.resolve(),
+        now: () => 100,
+        nowIso: () => "2026-08-03T00:00:00.000Z",
+      },
     });
-    expect(fetchImplementation).toHaveBeenCalledTimes(3);
-    expect(results.find((result) => result.provider === "brave_web_search")).toMatchObject({
-      reachable: null,
-      status: "live credit check skipped",
+    expect(fetchImplementation).toHaveBeenCalledTimes(2);
+    expect(report.mode).toBe("free_live_probe");
+    expect(report.paidRequestsConsumed).toBe(0);
+    expect(
+      report.providers.find((provider) => provider.providerId === "tavily_search"),
+    ).toMatchObject({
+      liveProbePerformed: false,
+      paidRequestConsumed: false,
     });
-    expect(providerDoctorSucceeded(results, args)).toBe(true);
+    expect(providerDoctorSucceeded(report)).toBe(true);
   });
 
-  it("performs one bounded Brave request only with explicit credit consent", async () => {
+  it("performs one bounded Tavily and Brave request only with explicit consent", async () => {
     const fetchImplementation = vi.fn<typeof fetch>().mockImplementation((input) => {
       const url = fetchInputUrl(input);
-      if (url.includes("hn.algolia.com")) return Promise.resolve(new Response('{"hits":[]}'));
-      if (url.includes("maxitem")) return Promise.resolve(new Response("123456"));
-      if (url.includes("api.tavily.com/usage")) return Promise.resolve(new Response("{}"));
+      if (url.includes("hn.algolia.com")) return Promise.resolve(jsonResponse('{"hits":[]}'));
+      if (url.includes("maxitem")) return Promise.resolve(jsonResponse("123456"));
+      if (url.includes("api.tavily.com/search")) {
+        return Promise.resolve(
+          jsonResponse('{"query":"video","results":[],"usage":{"credits":1}}'),
+        );
+      }
       if (url.includes("api.search.brave.com")) {
         expect(new URL(url).searchParams.get("count")).toBe("1");
-        return Promise.resolve(new Response('{"web":{"results":[]}}'));
+        return Promise.resolve(jsonResponse('{"web":{"results":[]}}'));
       }
       return Promise.reject(new Error("unexpected request"));
     });
-    const args = parseProviderDoctorArguments(["--live", "--consume-credit"]);
-    const results = await runProviderDoctor({
-      args,
+    const report = await runProviderDoctor({
+      args: parseProviderDoctorArguments(["--live", "--consume-credit"]),
       environment: environment(),
-      dependencies: { fetchImplementation, delay: () => Promise.resolve(), now: () => 100 },
+      dependencies: {
+        fetchImplementation,
+        delay: () => Promise.resolve(),
+        now: () => 100,
+        nowIso: () => "2026-08-03T00:00:00.000Z",
+      },
     });
     expect(fetchImplementation).toHaveBeenCalledTimes(4);
-    expect(providerDoctorSucceeded(results, args)).toBe(true);
-    expect(JSON.stringify(results)).not.toContain("fake-brave-doctor-secret");
+    expect(report.mode).toBe("paid_live_probe");
+    expect(report.paidRequestsConsumed).toBe(2);
+    expect(providerDoctorSucceeded(report)).toBe(true);
+    expect(JSON.stringify(report)).not.toContain("fake-brave-doctor-secret");
   });
 });
