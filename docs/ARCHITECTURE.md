@@ -29,9 +29,15 @@ DiscoveryRequestV1
 → search_results.v2
 → live_provider_run_telemetry.v1
 → provider_policy_trace.v1
+→ optional selected_public_pages extraction
+   ├── deterministic crawl_frontier.v1
+   ├── SSRF-safe DNS-pinned public HTTP
+   ├── inert metadata / visible text / JSON-LD extraction
+   ├── extracted_content.v1
+   └── extraction_run_telemetry.v1
 ```
 
-`search_results.v2` remains unchanged.
+`discovery_request.v1`, `search_results.v2`, `live_provider_run_telemetry.v1`, and `provider_policy_trace.v1` remain unchanged. C1-I adds companion artifacts rather than extending provider payloads.
 
 ## Separate control planes
 
@@ -46,9 +52,13 @@ LiveProviderPolicy
 - free_only
 - balanced
 - paid_deep
+
+ExtractionMode
+- none
+- selected_public_pages
 ```
 
-Fixture execution remains the normal default. A live policy is meaningful only in `live_search` mode.
+Fixture execution and extraction mode `none` remain the normal defaults. A live policy is meaningful only in `live_search` mode; extraction mode is independent from both provider controls.
 
 ## Policy semantics
 
@@ -137,6 +147,16 @@ Provider failure is isolated at query level. A failed query does not abort a run
 
 `FREE_SEARCH_ALL_PROVIDERS_FAILED` and `LIVE_DISCOVERY_ALL_PROVIDERS_FAILED` are run-level failures. Low coverage remains a valid artifact with explicit warnings.
 
+## C1-I extraction boundary
+
+Search providers remain snippet/result-metadata adapters. The extraction layer receives the exact validated `search_results.v2` artifact, calculates its canonical digest, builds a deterministic depth-zero frontier, and opens only selected public URLs.
+
+The extractor has its own network implementation because the provider fetch client cannot pin DNS. The safe connector resolves and validates all A/AAAA answers, pins Node HTTP/HTTPS lookup to one approved address, preserves the original Host header and TLS SNI, verifies the remote socket address, and repeats the complete check for every redirect. There is no production private-network override.
+
+`crawl_frontier.v1` preserves every candidate, priority component, reason, risk, and selected/skipped/blocked/manual status. `extracted_content.v1` stores only bounded normalized metadata, visible text, recognized JSON-LD, hashes, outcomes, and limitations. `extraction_run_telemetry.v1` stores safe counts and timings without request headers, cookies, DNS addresses, raw HTML, or response bodies.
+
+One page failure is isolated. No eligible pages and all-page failure remain valid extraction outcomes with search snippets still available. Contract or security invariant failure is fatal and canonical invalid artifacts are not written.
+
 ## Boundaries
 
-C1-HF retrieves search snippets and result metadata only. It does not install SearXNG, crawl pages, extract page bodies, automate a browser, bypass challenges, rotate proxies, harvest cookies, query Reddit/YouTube/GitHub/jobs, enrich contacts, send outreach, monitor sources, schedule runs, or recursively expand queries.
+C1-I authorizes only bounded depth-zero public HTML/XHTML/direct JSON-LD extraction. It does not install SearXNG, use Crawl4AI/Firecrawl/Scrapy, automate a browser, render JavaScript, extract PDFs/documents/images, run OCR, follow outbound links, crawl sitemaps or domains, bypass challenges, rotate proxies, harvest cookies, query Reddit/YouTube/GitHub/jobs/comments/transcripts, enrich contacts, send outreach, monitor sources, schedule runs, or recursively expand entities.

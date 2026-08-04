@@ -6,6 +6,7 @@ export * from "./dedupe/index.js";
 export * from "./doctor/index.js";
 export * from "./domain/index.js";
 export * from "./execution/index.js";
+export * from "./extraction/index.js";
 export * from "./normalization/index.js";
 export * from "./planning/index.js";
 export * from "./providers/index.js";

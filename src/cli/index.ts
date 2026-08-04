@@ -34,6 +34,14 @@ export async function main(args: string[]): Promise<number> {
         providerPolicy: run.providerPolicy,
         ...("telemetryPath" in run ? { telemetryPath: run.telemetryPath } : {}),
         ...("policyTracePath" in run ? { policyTracePath: run.policyTracePath } : {}),
+        extractionMode: run.extractionMode,
+        ...("frontierPath" in run ? { frontierPath: run.frontierPath } : {}),
+        ...("extractedContentPath" in run
+          ? { extractedContentPath: run.extractedContentPath }
+          : {}),
+        ...("extractionTelemetryPath" in run
+          ? { extractionTelemetryPath: run.extractionTelemetryPath }
+          : {}),
       }),
     );
     return ExitCode.success;

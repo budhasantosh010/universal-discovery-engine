@@ -392,3 +392,46 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Replaced the inline JavaScript with native PowerShell regex replacement that updates only named non-secret settings and prints only a status marker.<br>
 **Status:** Resolved; keys were never printed or modified, DuckDuckGo and Startpage became configured, and Doctor V2 probed them successfully.<br>
 **One-line solution:** Use native shell-safe configuration edits for ignored env files and never embed another language's interpolation syntax in PowerShell strings.
+
+### 34. Same-file CLI batch edits retained only their final fragments
+
+**What:** The first C1-I CLI integration batch reported successful replacements, but `arguments.ts` and `print-summary.ts` retained references to variables and fields whose declarations had been overwritten.<br>
+**Where:** `src/cli/arguments.ts` and `src/cli/print-summary.ts`.<br>
+**When:** First strict TypeScript run after adding extraction CLI options and companion paths.<br>
+**Why:** Multiple replacements targeted one original file snapshot; later writes overwrote earlier changes.<br>
+**How:** TypeScript reported missing `configuredExtractionMode`/`configuredMaximumExtractions` variables and unknown summary properties.<br>
+**Tried:** Re-read the actual files, rewrote each complete file once, and then rewrote `run-discovery.ts` as one coherent unit rather than stacking same-snapshot replacements.<br>
+**Status:** Resolved; strict TypeScript and CLI tests pass.<br>
+**One-line solution:** Use one complete write or sequential fresh-state edits when changing several regions of the same file.
+
+### 35. Injected DNS resolvers initially bypassed defense-in-depth address validation
+
+**What:** A focused SSRF test supplied one public and one private address through a test resolver, and the URL validator accepted both.<br>
+**Where:** `PublicUrlSafetyValidator`.<br>
+**When:** First mixed-DNS-answer test.<br>
+**Why:** The production Node resolver already rejected blocked answers, but the validator trusted the resolver interface instead of enforcing the invariant itself.<br>
+**How:** The promise resolved with the mixed address list instead of raising `URL_PRIVATE_NETWORK_BLOCKED`.<br>
+**Tried:** Added address validation at both the resolver and validator boundary so production and injected implementations cannot silently weaken the rule.<br>
+**Status:** Resolved; mixed public/private DNS answers are rejected.<br>
+**One-line solution:** Enforce public-address invariants at every trust boundary, including dependency-injected test seams.
+
+### 36. Node 24 requested all-address lookup results from the pinned connector
+
+**What:** The first direct safe-connector tests failed before reaching the local injected test server.<br>
+**Where:** The custom lookup callback in `NodeSafePublicConnector`.<br>
+**When:** First DNS-pinning integration test on Node 24.<br>
+**Why:** Node's HTTP stack requested `lookup` with `all: true`; the callback always returned the single-address overload and Node rejected the response shape.<br>
+**How:** The connector produced a safe internal-invariant error even though the pinned test address and server were valid.<br>
+**Tried:** Implemented both lookup callback shapes: a one-element address array for `all: true`, and the ordinary address/family result otherwise.<br>
+**Status:** Resolved; direct tests prove pinned connection and original Host preservation without a normal hostname lookup.<br>
+**One-line solution:** A custom DNS-pinning callback must honor Node's single-address and all-address lookup contracts.
+
+### 37. Basic public extraction remains intentionally incomplete
+
+**Limitation:** The extractor handles inert HTML/XHTML and bounded direct JSON-LD only. Dynamic sites, consent/login/challenge shells, PDFs, documents, media, comments, transcripts, and client-rendered content may yield partial, blocked, manual, or failed outcomes.<br>
+**Where:** C1-I frontier and extraction artifacts.<br>
+**Why:** This milestone proves the safe extractor interface and downstream handoff before adding broader content engines.<br>
+**How:** Coverage limitations and per-page outcomes distinguish metadata/text/JSON-LD success from thin, blocked, challenge, JavaScript-required, unsupported, or failed pages.<br>
+**Mitigation:** Preserve search snippets, continue other selected pages, expose limitations, and add future extractors only behind the same contracts and safety controls.<br>
+**Status:** Deliberate product boundary.<br>
+**One-line solution:** Treat basic HTML extraction as one bounded evidence source, not a claim of complete page or web coverage.

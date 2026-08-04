@@ -126,3 +126,51 @@ pnpm test:live:free
 ```
 
 SearXNG is skipped when unconfigured. DuckDuckGo and Startpage may report recognized challenge or schema-drift health states instead of pretending success.
+
+## Extraction configuration
+
+Extraction is a separate control plane and defaults to disabled:
+
+```text
+DISCOVERY_EXTRACTION_MODE=none
+DISCOVERY_EXTRACTION_MAX_URLS=8
+DISCOVERY_EXTRACTION_MAX_URLS_PER_QUERY=3
+DISCOVERY_EXTRACTION_MAX_URLS_PER_DOMAIN=2
+DISCOVERY_EXTRACTION_MIN_PRIORITY=0.45
+DISCOVERY_EXTRACTION_TIMEOUT_MS=15000
+DISCOVERY_EXTRACTION_MAX_ATTEMPTS=2
+DISCOVERY_EXTRACTION_MAX_CONCURRENCY=3
+DISCOVERY_EXTRACTION_MAX_DOMAIN_CONCURRENCY=1
+DISCOVERY_EXTRACTION_MIN_DOMAIN_DELAY_MS=500
+DISCOVERY_EXTRACTION_MAX_REDIRECTS=5
+DISCOVERY_EXTRACTION_MAX_HTML_BYTES=3145728
+DISCOVERY_EXTRACTION_MAX_TEXT_CHARACTERS=50000
+DISCOVERY_EXTRACTION_MIN_USEFUL_CHARACTERS=200
+DISCOVERY_EXTRACTION_RESPECT_ROBOTS=true
+DISCOVERY_EXTRACTION_ROBOTS_FAILURE_POLICY=allow_with_warning
+DISCOVERY_EXTRACTION_USER_AGENT=UniversalDiscoveryEngine/1.0
+```
+
+Validation rejects unknown modes/policies, invalid limits, per-query or per-domain caps above the total cap, priority outside 0–1, timeout outside 1–60 seconds, attempts outside 1–3, concurrency outside 1–5, domain concurrency above global concurrency, redirects above 10, HTML outside 64 KB–10 MB, text outside 1,000–200,000 characters, and minimum useful text at or above the text cap.
+
+The extraction user agent is public non-secret configuration. No setting can allow localhost, private networks, cloud metadata, automatic redirects, cookies, authorization, browser rendering, or disabled SSRF validation.
+
+CLI override:
+
+```bash
+pnpm discover <request.json> \
+  --provider-mode live_search \
+  --provider-policy free_only \
+  --extraction-mode selected_public_pages \
+  --max-extractions 8 \
+  --output outputs/live/search-results.v2.json
+```
+
+Live extraction proof:
+
+```powershell
+$env:RUN_LIVE_EXTRACTION_TESTS = "1"
+pnpm test:live:extraction
+```
+
+See `docs/C1_I_FRONTIER_AND_BASIC_EXTRACTION.md` for frontier scoring, DNS pinning, redirect and robots behavior, parser limits, and companion artifact contracts.

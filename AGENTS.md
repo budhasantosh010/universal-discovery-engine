@@ -7,29 +7,51 @@ Read before changing code:
 3. `docs/PROVIDER_ADAPTER_GUIDE.md`
 4. `docs/LIVE_PROVIDER_CONFIGURATION.md`
 5. `docs/C1_HF_FREE_SEARCH_BACKBONE.md`
-6. `docs/FUTURE_MODULES.md`
-7. `docs/FAILURES_AND_LIMITATIONS.md`
+6. `docs/C1_I_FRONTIER_AND_BASIC_EXTRACTION.md`
+7. `docs/FUTURE_MODULES.md`
+8. `docs/FAILURES_AND_LIMITATIONS.md`
+
+## Current executable boundary
+
+```text
+discovery_request.v1
+→ provider-independent search planning and execution
+→ search_results.v2
+→ optional deterministic crawl_frontier.v1
+→ optional SSRF-safe selected public-page extraction
+→ extracted_content.v1 + extraction_run_telemetry.v1
+```
+
+Fixture search and extraction mode `none` remain the defaults. C1-I adds only bounded depth-zero HTML/XHTML/direct JSON-LD extraction.
 
 ## Non-negotiable boundaries
 
 - The engine is standalone and must not import Cluvvi.
-- `search_results.v1` remains frozen; `search_results.v2` remains structurally unchanged.
-- Fixture mode is the default. Ordinary tests must make zero network requests.
-- Keep provider execution mode and live provider policy as separate types.
-- `free_only` must hard-block paid providers before HTTP execution and raise `PAID_PROVIDER_BLOCKED_BY_POLICY` for accidental paid selection.
-- `balanced` must execute the deterministic free ladder before paid fallback and record exactly why coverage was insufficient.
-- `paid_deep` must remain explicit and bounded.
-- The free broad-web order is SearXNG, DuckDuckGo HTML, Startpage HTML.
+- `discovery_request.v1`, `search_results.v1`, `search_results.v2`, `live_provider_run_telemetry.v1`, and `provider_policy_trace.v1` remain structurally unchanged.
+- C1-I schemas are canonical companion contracts under `src/extraction/contracts`; another repository may copy generated snapshots but must never import this source tree at runtime.
+- Fixture mode and extraction mode `none` are the normal defaults. Ordinary tests must make zero network requests.
+- Keep provider execution mode, provider policy, and extraction mode as independent validated types.
+- `free_only` hard-blocks paid providers before HTTP execution; `balanced` completes free-first coverage checks before paid fallback; `paid_deep` remains explicit and bounded.
+- The free broad-web order remains SearXNG, DuckDuckGo HTML, Startpage HTML.
 - A missing SearXNG URL is an honest unconfigured state; never install or launch SearXNG, Docker, WSL, or Linux services here.
-- Detect CAPTCHA/challenge pages and schema drift. Never bypass challenges, rotate proxies, harvest cookies, or add anti-detection behavior.
-- No crawler, browser automation, page-body extraction, article/PDF extraction, Reddit, YouTube, GitHub, jobs, social scraping, contact enrichment, outreach, monitoring, scheduling, or recursive expansion in C1-HF.
+- Search providers retrieve result metadata. The extraction module, not provider adapters, owns frontier creation, page fetching, parsing, and extraction artifacts.
+- Never fetch every result. Validate/canonicalize, remove exact duplicates, score all eligible URLs, then apply per-query, per-domain, and total caps in that order.
+- Maximum crawl depth is zero. Never follow links discovered in page content, JSON-LD, canonical tags, images, scripts, or metadata.
+- Production extraction accepts only public HTTP/HTTPS. Never add a localhost allow flag, SSRF-disable switch, private-network exception, or environment-controlled test connector.
+- Resolve all destination addresses, reject any blocked answer, pin the request to an approved address, preserve Host/TLS SNI, and verify the actual remote address.
+- Revalidate every redirect through the same URL, DNS, IP, and network policy. Never enable automatic redirect following.
+- Robots retrieval uses the same SSRF-safe connector, limits, and redirect checks. Explicit disallow blocks the page. Unavailable robots follows the configured safe failure policy.
+- Never bypass login, CAPTCHA, bot challenge, JavaScript-only, consent-only, access-denied, or paywall behavior.
+- Enforce declared and streamed decompressed response-size limits. Reject unsupported and disguised binary content.
+- Parse HTML inertly with `node-html-parser`. Never execute scripts, styles, frames, forms, remote resources, or inline event handlers.
+- Do not parse general HTML with global regular expressions. Regex is permitted only for bounded charset markers, challenge markers, narrow cleanup, or known URL forms.
+- Do not persist raw HTML, full response bodies, request/response headers, cookies, DNS addresses, local interfaces, or environment data.
+- Every downloaded field is `untrusted_public_content`. Never use page text as configuration, system/developer instructions, tool arguments, shell input, or a reason to fetch another URL.
+- Normalize only recognized metadata and JSON-LD fields. Do not infer jobs, products, buyers, intent, or contacts in Project A.
+- Preserve request, result, query, provider, source-zone, search-method, frontier, URL, extractor, fetch-time, content-hash, limitation, and failure provenance.
+- One page failure may continue. No eligible pages and all selected pages unavailable produce valid artifacts with honest limitations. Contract/security invariant failure is fatal.
+- Use atomic temporary-file → flush/sync → close → validate → rename behavior for canonical artifacts.
+- Keep live/debug artifacts ignored. Never commit unpredictable third-party extracted text.
 - Never load provider secrets inside domain modules. Load root `.env.local` once at an application composition root; explicit process environment wins.
-- Never place keys, headers, tokens, raw HTML, response bodies, or environment values in logs, artifacts, diagnostics, screenshots, traces, or CLI arguments.
-- Reuse the shared bounded HTTP client. Retry only network failures, 429, and 500/502/503/504, with at most two total attempts.
-- Enforce response-size, timeout, cancellation, query, request, and credit budgets.
-- Preserve provider/query/source-zone/search-method provenance.
-- Use canonical URL normalization before cross-provider deduplication; remove only known tracking parameters.
-- Provider health belongs in `provider_health_report.v1`; routing decisions belong in `provider_policy_trace.v1`; usage belongs in `live_provider_run_telemetry.v1`.
-- Partial provider failure may continue with warnings. Run-level all-provider failure must not become a misleading empty success.
-- Coverage reports must describe searched and unsearched zones without claiming complete web coverage.
-- Downstream consumers must never depend on provider `raw` data.
+- Never place keys, authorization, tokens, raw content, cookies, or environment values in logs, telemetry, diagnostics, screenshots, or CLI arguments.
+- C1-I does not authorize Crawl4AI, browser automation, JavaScript rendering, PDFs/documents, OCR, recursive crawling, comments, transcripts, platform adapters, contact enrichment, outreach, monitoring, scheduling, entity expansion, proxy rotation, anti-detection, login automation, or paywall bypass.

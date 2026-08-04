@@ -11,7 +11,7 @@ A provider implements `DiscoveryProvider`, declares a category and `ProviderCapa
 5. Throw stable safe `ProviderError` or `ProviderHttpError` codes.
 6. Never include keys, headers, cookies, raw HTML, full bodies, or environment values in errors or telemetry.
 7. Provider `raw` is optional provenance; downstream code must not depend on it.
-8. Do not crawl, extract full pages, score buyers, identify contacts, or bypass provider challenges.
+8. Do not crawl, extract full pages, score buyers, identify contacts, or bypass provider challenges inside an adapter. C1-I extraction is a separate consumer of normalized `search_results.v2`.
 9. Declare accurate category, zones, methods, freshness, geo, language, structure, cost, and risk.
 10. Add sanitized fixtures, parser/schema, normalization, budget, routing, challenge, drift, and opt-in live tests.
 
@@ -90,13 +90,19 @@ paid_deep broad web
 
 Before execution the router verifies category/policy compatibility, capability support, budget availability, and configuration. A paid provider under `free_only` raises `PAID_PROVIDER_BLOCKED_BY_POLICY` before its HTTP client can run.
 
+## Extraction is not a provider adapter
+
+C1-I runs only after search results are normalized and deduplicated. Provider adapters do not fetch result pages, emit extraction artifacts, or place page bodies in `raw`. The frontier and extractor live under `src/extraction` and consume provider-neutral result fields.
+
+The extraction URL canonicalizer is stricter than search-result cleanup because it protects an outbound network boundary. It rejects unsupported schemes, credentials, controls, unsafe hosts and addresses; validates all DNS answers; pins the connection; verifies the remote address; and revalidates redirects. Do not move those protections into individual providers or bypass them with provider-specific fetch code.
+
 ## URL normalization
 
 Unwrap provider redirects first, then canonicalize scheme/host case, default ports, fragments, trailing slash, and known tracking parameters only:
 
 ```text
-utm_source utm_medium utm_campaign utm_term utm_content
-gclid fbclid mc_cid mc_eid
+utm_source utm_medium utm_campaign utm_term utm_content utm_id
+gclid fbclid msclkid mc_cid mc_eid ref_src
 ```
 
 Do not delete arbitrary query parameters.

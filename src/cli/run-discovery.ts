@@ -6,6 +6,12 @@ import {
 } from "../config/index.js";
 import { DiscoveryRequestV1Schema, type DiscoveryRequestV1 } from "../contracts/index.js";
 import {
+  parseExtractionConfiguration,
+  runSelectedPublicPageExtraction,
+  type ExtractionMode,
+  type ExtractionRunnerDependencies,
+} from "../extraction/index.js";
+import {
   LiveProviderRunTelemetryV1Schema,
   summarizeLiveProviderUsage,
 } from "../execution/index.js";
@@ -39,6 +45,24 @@ export function policyTraceOutputPath(outputPath: string): string {
   return `${outputPath}.provider-policy-trace.v1.json`;
 }
 
+function companionOutputPath(outputPath: string, fileName: string): string {
+  return /search-results\.v2\.json$/i.test(outputPath)
+    ? outputPath.replace(/search-results\.v2\.json$/i, fileName)
+    : `${outputPath}.${fileName}`;
+}
+
+export function crawlFrontierOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "crawl-frontier.v1.json");
+}
+
+export function extractedContentOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "extracted-content.v1.json");
+}
+
+export function extractionTelemetryOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "extraction-run-telemetry.v1.json");
+}
+
 function liveRequest(input: unknown, policy: LiveProviderPolicy): DiscoveryRequestV1 {
   const request = DiscoveryRequestV1Schema.parse(input);
   return DiscoveryRequestV1Schema.parse({
@@ -52,6 +76,9 @@ function liveRequest(input: unknown, policy: LiveProviderPolicy): DiscoveryReque
 export interface RunDiscoveryFromFileOptions {
   providerMode?: ProviderRuntimeMode;
   providerPolicy?: LiveProviderPolicy;
+  extractionMode?: ExtractionMode;
+  maximumExtractions?: number;
+  extractionDependencies?: ExtractionRunnerDependencies;
   environment?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
 }
@@ -64,6 +91,11 @@ export async function runDiscoveryFromFile(
   const mode = options.providerMode ?? "fixture_only";
   const environment = options.environment ?? process.env;
   const configuration = parseLiveProviderConfiguration(environment, mode, options.providerPolicy);
+  const extractionConfiguration = parseExtractionConfiguration(
+    environment,
+    options.extractionMode,
+    options.maximumExtractions,
+  );
   const untrustedRequest = await readRequestFile(inputPath);
   const request =
     mode === "live_search" ? liveRequest(untrustedRequest, configuration.policy) : untrustedRequest;
@@ -77,46 +109,86 @@ export async function runDiscoveryFromFile(
   const resolvedOutput = resolve(outputPath ?? defaultOutputPath(inputPath));
   await writeArtifactAtomically(resolvedOutput, result.artifact);
 
-  if (mode !== "live_search") {
-    return {
-      result,
-      outputPath: resolvedOutput,
+  let liveArtifacts:
+    | {
+        telemetryPath: string;
+        telemetry: ReturnType<typeof LiveProviderRunTelemetryV1Schema.parse>;
+        policyTracePath: string;
+        policyTrace: NonNullable<typeof result.policyTrace>;
+      }
+    | undefined;
+
+  if (mode === "live_search") {
+    if (context.liveBudget === undefined) {
+      throw new Error("Live discovery completed without an initialized provider budget.");
+    }
+    const telemetry = LiveProviderRunTelemetryV1Schema.parse({
+      schemaVersion: "1.0",
+      artifactKind: "live_provider_run_telemetry.v1",
+      requestId: result.artifact.requestId,
       providerMode: mode,
-      providerPolicy: configuration.policy,
+      configurationFingerprint: publicConfigurationFingerprint(configuration),
+      generatedAt: context.clock.now(),
+      providerExecutions: result.providerExecutions,
+      budget: context.liveBudget.snapshot(),
+      usage: summarizeLiveProviderUsage(result.providerExecutions),
+      warnings: result.artifact.warnings,
+    });
+    const resolvedTelemetry = telemetryOutputPath(resolvedOutput);
+    await writeJsonAtomically(resolvedTelemetry, telemetry);
+
+    if (result.policyTrace === undefined) {
+      throw new Error("Live discovery completed without a provider policy trace.");
+    }
+    const resolvedPolicyTrace = policyTraceOutputPath(resolvedOutput);
+    await writeJsonAtomically(resolvedPolicyTrace, result.policyTrace);
+    liveArtifacts = {
+      telemetryPath: resolvedTelemetry,
+      telemetry,
+      policyTracePath: resolvedPolicyTrace,
+      policyTrace: result.policyTrace,
     };
   }
 
-  if (context.liveBudget === undefined) {
-    throw new Error("Live discovery completed without an initialized provider budget.");
-  }
-  const telemetry = LiveProviderRunTelemetryV1Schema.parse({
-    schemaVersion: "1.0",
-    artifactKind: "live_provider_run_telemetry.v1",
-    requestId: result.artifact.requestId,
-    providerMode: mode,
-    configurationFingerprint: publicConfigurationFingerprint(configuration),
-    generatedAt: context.clock.now(),
-    providerExecutions: result.providerExecutions,
-    budget: context.liveBudget.snapshot(),
-    usage: summarizeLiveProviderUsage(result.providerExecutions),
-    warnings: result.artifact.warnings,
-  });
-  const resolvedTelemetry = telemetryOutputPath(resolvedOutput);
-  await writeJsonAtomically(resolvedTelemetry, telemetry);
+  let extractionArtifacts:
+    | {
+        extractionMode: "selected_public_pages";
+        frontierPath: string;
+        extractedContentPath: string;
+        extractionTelemetryPath: string;
+        extraction: Awaited<ReturnType<typeof runSelectedPublicPageExtraction>>;
+      }
+    | undefined;
 
-  if (result.policyTrace === undefined) {
-    throw new Error("Live discovery completed without a provider policy trace.");
+  if (extractionConfiguration.mode === "selected_public_pages") {
+    const extraction = await runSelectedPublicPageExtraction(
+      result.artifact,
+      extractionConfiguration,
+      options.extractionDependencies,
+      options.signal,
+    );
+    const frontierPath = crawlFrontierOutputPath(resolvedOutput);
+    const extractedContentPath = extractedContentOutputPath(resolvedOutput);
+    const extractionTelemetryPath = extractionTelemetryOutputPath(resolvedOutput);
+    await writeJsonAtomically(frontierPath, extraction.frontier);
+    await writeJsonAtomically(extractedContentPath, extraction.extractedContent);
+    await writeJsonAtomically(extractionTelemetryPath, extraction.telemetry);
+    extractionArtifacts = {
+      extractionMode: "selected_public_pages",
+      frontierPath,
+      extractedContentPath,
+      extractionTelemetryPath,
+      extraction,
+    };
   }
-  const resolvedPolicyTrace = policyTraceOutputPath(resolvedOutput);
-  await writeJsonAtomically(resolvedPolicyTrace, result.policyTrace);
+
   return {
     result,
     outputPath: resolvedOutput,
     providerMode: mode,
     providerPolicy: configuration.policy,
-    telemetryPath: resolvedTelemetry,
-    telemetry,
-    policyTracePath: resolvedPolicyTrace,
-    policyTrace: result.policyTrace,
+    extractionMode: extractionConfiguration.mode,
+    ...(liveArtifacts ?? {}),
+    ...(extractionArtifacts ?? {}),
   };
 }

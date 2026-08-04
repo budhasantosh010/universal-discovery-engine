@@ -1,14 +1,17 @@
 import type { LiveProviderPolicy, ProviderRuntimeMode } from "../config/index.js";
+import type { ExtractionMode } from "../extraction/index.js";
 
 export interface CliArguments {
   inputPath: string;
   outputPath?: string;
   providerMode?: ProviderRuntimeMode;
   providerPolicy?: LiveProviderPolicy;
+  extractionMode?: ExtractionMode;
+  maximumExtractions?: number;
 }
 
 const USAGE =
-  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--output <artifact.json>]";
+  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--output <artifact.json>]";
 
 function providerMode(value: string | undefined): ProviderRuntimeMode {
   if (value === "fixture_only" || value === "live_search") return value;
@@ -20,11 +23,26 @@ function providerPolicy(value: string | undefined): LiveProviderPolicy {
   throw new Error("--provider-policy requires free_only, balanced, or paid_deep");
 }
 
+function extractionMode(value: string | undefined): ExtractionMode {
+  if (value === "none" || value === "selected_public_pages") return value;
+  throw new Error("--extraction-mode requires none or selected_public_pages");
+}
+
+function maximumExtractions(value: string | undefined): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+    throw new Error("--max-extractions requires an integer from 1 to 100");
+  }
+  return parsed;
+}
+
 export function parseCliArguments(args: string[]): CliArguments {
   let inputPath: string | undefined;
   let outputPath: string | undefined;
   let configuredProviderMode: ProviderRuntimeMode | undefined;
   let configuredProviderPolicy: LiveProviderPolicy | undefined;
+  let configuredExtractionMode: ExtractionMode | undefined;
+  let configuredMaximumExtractions: number | undefined;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -52,6 +70,22 @@ export function parseCliArguments(args: string[]): CliArguments {
       index += 1;
       continue;
     }
+    if (argument === "--extraction-mode") {
+      if (configuredExtractionMode !== undefined) {
+        throw new Error("--extraction-mode may be specified only once");
+      }
+      configuredExtractionMode = extractionMode(args[index + 1]);
+      index += 1;
+      continue;
+    }
+    if (argument === "--max-extractions") {
+      if (configuredMaximumExtractions !== undefined) {
+        throw new Error("--max-extractions may be specified only once");
+      }
+      configuredMaximumExtractions = maximumExtractions(args[index + 1]);
+      index += 1;
+      continue;
+    }
     if (argument?.startsWith("--")) throw new Error(`Unknown option: ${argument}`);
     if (!argument) continue;
     if (inputPath !== undefined) throw new Error(USAGE);
@@ -62,10 +96,20 @@ export function parseCliArguments(args: string[]): CliArguments {
   if (configuredProviderPolicy !== undefined && configuredProviderMode !== "live_search") {
     throw new Error("--provider-policy requires --provider-mode live_search");
   }
+  if (
+    configuredMaximumExtractions !== undefined &&
+    configuredExtractionMode !== "selected_public_pages"
+  ) {
+    throw new Error("--max-extractions requires --extraction-mode selected_public_pages");
+  }
   return {
     inputPath,
     ...(outputPath === undefined ? {} : { outputPath }),
     ...(configuredProviderMode === undefined ? {} : { providerMode: configuredProviderMode }),
     ...(configuredProviderPolicy === undefined ? {} : { providerPolicy: configuredProviderPolicy }),
+    ...(configuredExtractionMode === undefined ? {} : { extractionMode: configuredExtractionMode }),
+    ...(configuredMaximumExtractions === undefined
+      ? {}
+      : { maximumExtractions: configuredMaximumExtractions }),
   };
 }
