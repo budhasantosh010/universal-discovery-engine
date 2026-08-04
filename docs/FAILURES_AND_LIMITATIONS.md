@@ -435,3 +435,14 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Mitigation:** Preserve search snippets, continue other selected pages, expose limitations, and add future extractors only behind the same contracts and safety controls.<br>
 **Status:** Deliberate product boundary.<br>
 **One-line solution:** Treat basic HTML extraction as one bounded evidence source, not a claim of complete page or web coverage.
+
+### 38. The public CLI parsed extraction options but did not forward them
+
+**What:** `pnpm discover` accepted `--extraction-mode selected_public_pages` and `--max-extractions`, but the CLI composition root omitted both values when calling `runDiscoveryFromFile`.<br>
+**Where:** `src/cli/index.ts`.<br>
+**When:** Project B attempted the real cross-repository C1-I bridge proof after Project A had already passed direct runner and live extraction tests.<br>
+**Why:** Existing tests covered argument parsing and direct `runDiscoveryFromFile` execution separately, but no test asserted the handoff between them.<br>
+**How:** The actual command printed `extraction mode: none` and wrote no C1-I companion artifacts even though the arguments were valid.<br>
+**Tried:** Forwarded both parsed fields through the CLI boundary, added a mocked composition-root regression test for extraction and search-only calls, reran the complete offline and live suites, and proved the actual command writes all three sidecars.<br>
+**Status:** Resolved.<br>
+**One-line solution:** Test executable composition boundaries, not only their parser and domain-runner halves in isolation.

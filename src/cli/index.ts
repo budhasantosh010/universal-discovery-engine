@@ -26,6 +26,10 @@ export async function main(args: string[]): Promise<number> {
     const run = await runDiscoveryFromFile(parsed.inputPath, parsed.outputPath, {
       providerMode: parsed.providerMode ?? "fixture_only",
       ...(parsed.providerPolicy === undefined ? {} : { providerPolicy: parsed.providerPolicy }),
+      ...(parsed.extractionMode === undefined ? {} : { extractionMode: parsed.extractionMode }),
+      ...(parsed.maximumExtractions === undefined
+        ? {}
+        : { maximumExtractions: parsed.maximumExtractions }),
       environment,
     });
     console.log(
