@@ -2,7 +2,7 @@
 
 Provider-independent discovery infrastructure that compiles `discovery_request.v1`, plans searches, routes replaceable providers, normalizes and deduplicates results, reports coverage honestly, and writes validated `search_results.v2` artifacts.
 
-C1-I adds a separate, opt-in frontier and basic public-page extraction layer:
+C1-I adds a separate, opt-in frontier and basic public-page extraction layer. C1-I.5 adds an independent structured-content stage without changing the frozen search or C1-I contracts:
 
 ```text
 Search broadly
@@ -10,12 +10,14 @@ Search broadly
 → score every eligible public URL
 → select a bounded frontier
 → validate URL, DNS, destination IP, redirects, and robots policy
-→ fetch only selected public HTML
-→ extract metadata, visible main text, and recognized JSON-LD
-→ emit strict companion artifacts
+→ basic HTML metadata, visible text, and JSON-LD extraction
+→ optional structured-content router
+   ├─ sanitized HTML/XHTML → deterministic GFM Markdown
+   └─ PDF/office/OpenDocument/RTF/EPUB/CSV → isolated AnyDoc worker
+→ structured_content.v1 + content_parse_telemetry.v1
 ```
 
-It does **not** crawl every result, follow outbound links, render JavaScript, or change the frozen search contracts.
+It does **not** crawl every result, follow outbound links, render JavaScript, execute macros or formulas, perform OCR, or change frozen contracts.
 
 ## Independent runtime controls
 
@@ -32,6 +34,10 @@ Live provider policy
 Extraction mode
 - none
 - selected_public_pages
+
+Structured content mode
+- none
+- selected_resources
 ```
 
 Defaults remain deterministic and network-free:
@@ -40,9 +46,10 @@ Defaults remain deterministic and network-free:
 DISCOVERY_PROVIDER_MODE=fixture_only
 DISCOVERY_LIVE_PROVIDER_POLICY=free_only
 DISCOVERY_EXTRACTION_MODE=none
+DISCOVERY_STRUCTURED_CONTENT_MODE=none
 ```
 
-`free_only` hard-blocks Tavily and Brave before execution. `balanced` runs the complete free ladder first and permits paid fallback only after deterministic coverage failure. `paid_deep` permits immediate bounded paid execution. Extraction is independent: any search mode may remain search-only or explicitly select public pages.
+`free_only` hard-blocks Tavily and Brave before execution. `balanced` runs the complete free ladder first and permits paid fallback only after deterministic coverage failure. `paid_deep` permits immediate bounded paid execution. Extraction is independent. Structured parsing is separately opt-in and requires selected public-page extraction.
 
 ## Search providers
 
@@ -217,7 +224,24 @@ DISCOVERY_EXTRACTION_ROBOTS_FAILURE_POLICY=allow_with_warning
 DISCOVERY_EXTRACTION_USER_AGENT=UniversalDiscoveryEngine/1.0
 ```
 
-See `docs/LIVE_PROVIDER_CONFIGURATION.md` and `docs/C1_I_FRONTIER_AND_BASIC_EXTRACTION.md`.
+Structured parsing settings:
+
+```text
+DISCOVERY_STRUCTURED_CONTENT_MODE=none
+DISCOVERY_STRUCTURED_MAX_RESOURCES=8
+DISCOVERY_STRUCTURED_MAX_DOCUMENT_RESOURCES=4
+DISCOVERY_DOCUMENT_MAX_BYTES=20971520
+DISCOVERY_DOCUMENT_PARSE_TIMEOUT_MS=30000
+DISCOVERY_MARKDOWN_MAX_CHARACTERS=250000
+DISCOVERY_SECTIONS_MAX_PER_RESOURCE=2000
+DISCOVERY_TABLES_MAX_PER_RESOURCE=100
+DISCOVERY_ANYDOC_ENABLED=true
+DISCOVERY_ANYDOC_WORKER_CONCURRENCY=1
+```
+
+AnyDoc is pinned to `@firecrawl/anydoc@0.1.6` under the MIT License. Supported document formats, worker isolation, table limits, OCR/manual outcomes, and artifact contracts are documented in `docs/C1_I5_UNIVERSAL_CONTENT_PARSING.md`.
+
+See `docs/LIVE_PROVIDER_CONFIGURATION.md`, `docs/C1_I_FRONTIER_AND_BASIC_EXTRACTION.md`, and `docs/C1_I5_UNIVERSAL_CONTENT_PARSING.md`.
 
 ## Provider Doctor
 
@@ -247,6 +271,15 @@ pnpm test:live:extraction
 
 The extraction suite proves a controlled deterministic public-page extraction, real free search followed by at most three selected-page attempts with zero paid usage, and honest challenge-page blocking. It never asserts or commits full third-party page text.
 
+Structured content:
+
+```powershell
+$env:RUN_LIVE_STRUCTURED_CONTENT_TESTS = "1"
+pnpm test:live:structured-content
+```
+
+The structured suite proves safe HTML Markdown, a bounded public text PDF, local office-document conversion, OCR-required classification, temporary-byte cleanup, and a free-search-to-document attempt with zero paid usage. It never commits downloaded third-party documents or complete page text.
+
 ## Scope
 
-C1-I includes bounded depth-zero public HTML extraction only. It does not include Crawl4AI, Firecrawl, Scrapy, Playwright, JavaScript rendering, PDFs, documents, images, OCR, recursive crawling, outbound-link following, sitemaps, full-domain crawling, comments, transcripts, platform-specific adapters, contact enrichment, outreach, monitoring, proxy rotation, CAPTCHA solving, login automation, cookie extraction, or paywall bypass.
+C1-I.5 includes bounded structure-preserving HTML and local parsing of selected PDFs, office/OpenDocument files, RTF, EPUB, and trusted CSV through an isolated AnyDoc worker. It excludes OCR implementation, paid document parsing, Crawl4AI, Firecrawl APIs, JavaScript/browser rendering, image/chart understanding, recursive crawling, outbound-link or attachment following, sitemaps, full-domain crawling, comments, transcripts, platform-specific adapters, contact enrichment, outreach, monitoring, proxy rotation, CAPTCHA solving, login automation, cookie extraction, or paywall bypass.

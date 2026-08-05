@@ -2,7 +2,15 @@ import eslint from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist/**", "outputs/**", "node_modules/**", "eslint.config.mjs"] },
+  {
+    ignores: [
+      "dist/**",
+      "outputs/**",
+      "node_modules/**",
+      "tests/fixtures/structured/workers/**",
+      "eslint.config.mjs",
+    ],
+  },
   eslint.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {

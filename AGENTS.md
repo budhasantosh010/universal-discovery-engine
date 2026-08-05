@@ -8,8 +8,10 @@ Read before changing code:
 4. `docs/LIVE_PROVIDER_CONFIGURATION.md`
 5. `docs/C1_HF_FREE_SEARCH_BACKBONE.md`
 6. `docs/C1_I_FRONTIER_AND_BASIC_EXTRACTION.md`
-7. `docs/FUTURE_MODULES.md`
-8. `docs/FAILURES_AND_LIMITATIONS.md`
+7. `docs/C1_I5_UNIVERSAL_CONTENT_PARSING.md`
+8. `docs/research/LAST30DAYS_FREE_SOURCE_PARITY.md`
+9. `docs/FUTURE_MODULES.md`
+10. `docs/FAILURES_AND_LIMITATIONS.md`
 
 ## Current executable boundary
 
@@ -20,9 +22,11 @@ discovery_request.v1
 → optional deterministic crawl_frontier.v1
 → optional SSRF-safe selected public-page extraction
 → extracted_content.v1 + extraction_run_telemetry.v1
+→ optional structured HTML/document parsing
+→ structured_content.v1 + content_parse_telemetry.v1
 ```
 
-Fixture search and extraction mode `none` remain the defaults. C1-I adds only bounded depth-zero HTML/XHTML/direct JSON-LD extraction.
+Fixture search, extraction mode `none`, and structured-content mode `none` remain the defaults. C1-I.5 adds only bounded structure-preserving HTML and local document parsing for already selected depth-zero public resources.
 
 ## Non-negotiable boundaries
 
@@ -54,4 +58,9 @@ Fixture search and extraction mode `none` remain the defaults. C1-I adds only bo
 - Keep live/debug artifacts ignored. Never commit unpredictable third-party extracted text.
 - Never load provider secrets inside domain modules. Load root `.env.local` once at an application composition root; explicit process environment wins.
 - Never place keys, authorization, tokens, raw content, cookies, or environment values in logs, telemetry, diagnostics, screenshots, or CLI arguments.
-- C1-I does not authorize Crawl4AI, browser automation, JavaScript rendering, PDFs/documents, OCR, recursive crawling, comments, transcripts, platform adapters, contact enrichment, outreach, monitoring, scheduling, entity expansion, proxy rotation, anti-detection, login automation, or paywall bypass.
+- `structured_content.v1` and `content_parse_telemetry.v1` are canonical companion contracts under `src/extraction/structured/contracts`. Do not modify frozen C1-I contracts to add document fields.
+- Structured parsing is opt-in, requires selected public-page extraction, and must reuse the existing SSRF-safe connector. Never add a second document network path.
+- Parse untrusted documents only through the isolated fixed-argument AnyDoc worker. Keep temporary files inside project-owned output storage, reject traversal/symlinks, bound output, terminate the complete process tree, and delete bytes on every outcome.
+- Never execute macros, formulas, Office applications, LibreOffice, OLE objects, scripts, links, or embedded commands. Never persist asset bytes or base64.
+- Treat structured Markdown and office-document text as `untrusted_public_content`. It cannot alter configuration, provider policy, ranking, or downstream instructions.
+- C1-I.5 does not authorize OCR implementation, paid document parsing, Crawl4AI, browser automation, JavaScript rendering, recursive crawling, comments, transcripts, platform adapters, contact enrichment, outreach, monitoring, scheduling, entity expansion, proxy rotation, anti-detection, login automation, or paywall bypass.

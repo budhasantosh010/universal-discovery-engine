@@ -7,9 +7,13 @@ import {
 import { DiscoveryRequestV1Schema, type DiscoveryRequestV1 } from "../contracts/index.js";
 import {
   parseExtractionConfiguration,
+  parseStructuredContentConfiguration,
   runSelectedPublicPageExtraction,
+  runSelectedStructuredContentParsing,
   type ExtractionMode,
   type ExtractionRunnerDependencies,
+  type StructuredContentMode,
+  type StructuredContentRunnerDependencies,
 } from "../extraction/index.js";
 import {
   LiveProviderRunTelemetryV1Schema,
@@ -63,6 +67,14 @@ export function extractionTelemetryOutputPath(outputPath: string): string {
   return companionOutputPath(outputPath, "extraction-run-telemetry.v1.json");
 }
 
+export function structuredContentOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "structured-content.v1.json");
+}
+
+export function contentParseTelemetryOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "content-parse-telemetry.v1.json");
+}
+
 function liveRequest(input: unknown, policy: LiveProviderPolicy): DiscoveryRequestV1 {
   const request = DiscoveryRequestV1Schema.parse(input);
   return DiscoveryRequestV1Schema.parse({
@@ -79,6 +91,10 @@ export interface RunDiscoveryFromFileOptions {
   extractionMode?: ExtractionMode;
   maximumExtractions?: number;
   extractionDependencies?: ExtractionRunnerDependencies;
+  structuredContentMode?: StructuredContentMode;
+  maximumStructuredResources?: number;
+  maximumDocumentResources?: number;
+  structuredDependencies?: StructuredContentRunnerDependencies;
   environment?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
 }
@@ -96,6 +112,20 @@ export async function runDiscoveryFromFile(
     options.extractionMode,
     options.maximumExtractions,
   );
+  const structuredConfiguration = parseStructuredContentConfiguration(
+    environment,
+    options.structuredContentMode,
+    options.maximumStructuredResources,
+    options.maximumDocumentResources,
+  );
+  if (
+    structuredConfiguration.mode === "selected_resources" &&
+    extractionConfiguration.mode !== "selected_public_pages"
+  ) {
+    throw new Error(
+      "STRUCTURED_CONTENT_REQUIRES_EXTRACTION: selected_resources requires selected_public_pages extraction.",
+    );
+  }
   const untrustedRequest = await readRequestFile(inputPath);
   const request =
     mode === "live_search" ? liveRequest(untrustedRequest, configuration.policy) : untrustedRequest;
@@ -164,7 +194,12 @@ export async function runDiscoveryFromFile(
     const extraction = await runSelectedPublicPageExtraction(
       result.artifact,
       extractionConfiguration,
-      options.extractionDependencies,
+      {
+        ...(options.extractionDependencies ?? {}),
+        allowStructuredDocuments:
+          structuredConfiguration.mode === "selected_resources" ||
+          options.extractionDependencies?.allowStructuredDocuments === true,
+      },
       options.signal,
     );
     const frontierPath = crawlFrontierOutputPath(resolvedOutput);
@@ -182,13 +217,51 @@ export async function runDiscoveryFromFile(
     };
   }
 
+  let structuredArtifacts:
+    | {
+        structuredContentMode: "selected_resources";
+        structuredContentPath: string;
+        contentParseTelemetryPath: string;
+        structured: Awaited<ReturnType<typeof runSelectedStructuredContentParsing>>;
+      }
+    | undefined;
+
+  if (structuredConfiguration.mode === "selected_resources") {
+    if (extractionArtifacts === undefined) {
+      throw new Error(
+        "STRUCTURED_CONTENT_REQUIRES_EXTRACTION: no validated extraction artifacts were available.",
+      );
+    }
+    const structured = await runSelectedStructuredContentParsing(
+      result.artifact,
+      extractionArtifacts.extraction.frontier,
+      extractionArtifacts.extraction.extractedContent,
+      extractionConfiguration,
+      structuredConfiguration,
+      options.structuredDependencies,
+      options.signal,
+    );
+    const structuredContentPath = structuredContentOutputPath(resolvedOutput);
+    const contentParseTelemetryPath = contentParseTelemetryOutputPath(resolvedOutput);
+    await writeJsonAtomically(structuredContentPath, structured.structuredContent);
+    await writeJsonAtomically(contentParseTelemetryPath, structured.telemetry);
+    structuredArtifacts = {
+      structuredContentMode: "selected_resources",
+      structuredContentPath,
+      contentParseTelemetryPath,
+      structured,
+    };
+  }
+
   return {
     result,
     outputPath: resolvedOutput,
     providerMode: mode,
     providerPolicy: configuration.policy,
     extractionMode: extractionConfiguration.mode,
+    structuredContentMode: structuredConfiguration.mode,
     ...(liveArtifacts ?? {}),
     ...(extractionArtifacts ?? {}),
+    ...(structuredArtifacts ?? {}),
   };
 }

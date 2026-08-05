@@ -30,6 +30,15 @@ export async function main(args: string[]): Promise<number> {
       ...(parsed.maximumExtractions === undefined
         ? {}
         : { maximumExtractions: parsed.maximumExtractions }),
+      ...(parsed.structuredContentMode === undefined
+        ? {}
+        : { structuredContentMode: parsed.structuredContentMode }),
+      ...(parsed.maximumStructuredResources === undefined
+        ? {}
+        : { maximumStructuredResources: parsed.maximumStructuredResources }),
+      ...(parsed.maximumDocumentResources === undefined
+        ? {}
+        : { maximumDocumentResources: parsed.maximumDocumentResources }),
       environment,
     });
     console.log(
@@ -45,6 +54,13 @@ export async function main(args: string[]): Promise<number> {
           : {}),
         ...("extractionTelemetryPath" in run
           ? { extractionTelemetryPath: run.extractionTelemetryPath }
+          : {}),
+        structuredContentMode: run.structuredContentMode,
+        ...("structuredContentPath" in run
+          ? { structuredContentPath: run.structuredContentPath }
+          : {}),
+        ...("contentParseTelemetryPath" in run
+          ? { contentParseTelemetryPath: run.contentParseTelemetryPath }
           : {}),
       }),
     );

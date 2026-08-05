@@ -257,3 +257,11 @@ pnpm test:live:extraction
 ## Deliberate exclusions
 
 Crawl4AI, JavaScript rendering, browsers, PDFs/documents, spreadsheets, images/OCR, recursive crawling, outbound links, sitemaps, whole-domain crawling, comments, transcripts, Reddit/GitHub/YouTube/job adapters, contact enrichment, outreach, monitoring, scheduling, proxy rotation, challenge bypass, login automation, cookies, and paywall bypass are not implemented.
+
+## C1-I.5 compatibility
+
+C1-I.5 does not structurally modify `crawl_frontier.v1`, `extracted_content.v1`, or `extraction_run_telemetry.v1`. The basic extractor still emits the same HTML metadata, visible text, and JSON-LD artifact. When structured mode is explicitly selected, the frontier may additionally retain supported document extensions for the later structured stage, while the basic extractor records its ordinary unsupported-content outcome honestly.
+
+The new structured stage supplements C1-I with `structured_content.v1` and `content_parse_telemetry.v1`. Search-only and basic extraction modes are unchanged when structured mode is `none`.
+
+See `docs/C1_I5_UNIVERSAL_CONTENT_PARSING.md`.

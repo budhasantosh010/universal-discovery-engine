@@ -14,11 +14,12 @@ import { RobotsClient, type RobotsDecision } from "./robots-client.js";
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-export interface PublicHtmlFetchResult {
+export interface PublicResourceFetchResult {
   requestedUrl: string;
   finalUrl: string;
   statusCode: number;
   contentType?: string;
+  contentDisposition?: string;
   declaredContentLength?: number;
   downloadedBytes: number;
   redirectCount: number;
@@ -28,6 +29,13 @@ export interface PublicHtmlFetchResult {
   body: Uint8Array;
   robotsDecision: RobotsDecision;
   warnings: string[];
+}
+
+export type PublicHtmlFetchResult = PublicResourceFetchResult;
+
+export interface PublicResourceFetchOptions {
+  maximumBytes: number;
+  accept: string;
 }
 
 function headerValue(value: string | string[] | undefined): string | undefined {
@@ -44,19 +52,22 @@ function retryAfterMilliseconds(value: string | undefined): number | undefined {
 
 function accessFailure(statusCode: number): ExtractionError | undefined {
   if (statusCode === 401)
-    return new ExtractionError("EXTRACTION_LOGIN_REQUIRED", "The page requires authentication.");
+    return new ExtractionError(
+      "EXTRACTION_LOGIN_REQUIRED",
+      "The resource requires authentication.",
+    );
   if (statusCode === 403)
-    return new ExtractionError("EXTRACTION_ACCESS_FORBIDDEN", "The public page denied access.");
+    return new ExtractionError("EXTRACTION_ACCESS_FORBIDDEN", "The public resource denied access.");
   if (statusCode === 429)
     return new ExtractionError(
       "EXTRACTION_RATE_LIMITED",
-      "The public page rate-limited extraction.",
+      "The public resource rate-limited extraction.",
       { retryable: true, statusCode },
     );
   if (statusCode >= 400)
     return new ExtractionError(
       "EXTRACTION_HTTP_ERROR",
-      `The public page returned HTTP ${String(statusCode)}.`,
+      `The public resource returned HTTP ${String(statusCode)}.`,
       { retryable: RETRYABLE_STATUSES.has(statusCode), statusCode },
     );
   return undefined;
@@ -110,6 +121,35 @@ export class PublicHttpFetcher {
   }
 
   async fetch(url: string, signal?: AbortSignal): Promise<PublicHtmlFetchResult> {
+    const result = await this.fetchResource(
+      url,
+      {
+        maximumBytes: this.configuration.maximumHtmlBytes,
+        accept: "text/html,application/xhtml+xml;q=0.9,application/ld+json;q=0.8",
+      },
+      signal,
+    );
+    this.validateHtmlResult(result);
+    return result;
+  }
+
+  validateHtmlResult(result: PublicResourceFetchResult): void {
+    const failure = challengeFailure(result.body);
+    if (failure !== undefined) throw failure;
+    validatePageContentType(result.contentType, result.body);
+  }
+
+  async fetchResource(
+    url: string,
+    options: PublicResourceFetchOptions,
+    signal?: AbortSignal,
+  ): Promise<PublicResourceFetchResult> {
+    if (!Number.isInteger(options.maximumBytes) || options.maximumBytes < 1) {
+      throw new ExtractionError(
+        "EXTRACTION_INTERNAL_INVARIANT_FAILED",
+        "The resource response-size limit is invalid.",
+      );
+    }
     const requestedUrl = canonicalizePublicUrl(url);
     const initial = await this.validator.validate(requestedUrl, signal);
     const warnings: string[] = [];
@@ -125,7 +165,7 @@ export class PublicHttpFetcher {
       if (robots.decision === "disallowed") {
         throw new ExtractionError(
           "ROBOTS_DISALLOWED",
-          "robots.txt disallows this public-page request.",
+          "robots.txt disallows this public-resource request.",
         );
       }
     }
@@ -137,17 +177,19 @@ export class PublicHttpFetcher {
         const result = await this.#requestWithRedirects(
           initial,
           signal,
-          this.configuration.maximumHtmlBytes,
-          false,
+          options.maximumBytes,
+          options.accept,
         );
-        const failure = accessFailure(result.statusCode) ?? challengeFailure(result.body);
+        const failure = accessFailure(result.statusCode);
         if (failure !== undefined) throw failure;
-        validatePageContentType(result.contentType, result.body);
         return {
           requestedUrl,
           finalUrl: result.finalUrl,
           statusCode: result.statusCode,
           ...(result.contentType === undefined ? {} : { contentType: result.contentType }),
+          ...(result.contentDisposition === undefined
+            ? {}
+            : { contentDisposition: result.contentDisposition }),
           ...(result.declaredContentLength === undefined
             ? {}
             : { declaredContentLength: result.declaredContentLength }),
@@ -164,12 +206,13 @@ export class PublicHttpFetcher {
         const extractionError =
           error instanceof ExtractionError
             ? error
-            : new ExtractionError("EXTRACTION_HTTP_ERROR", "The public page request failed.", {
+            : new ExtractionError("EXTRACTION_HTTP_ERROR", "The public resource request failed.", {
                 retryable: true,
               });
         lastError = extractionError;
-        if (!extractionError.details.retryable || attempt >= this.configuration.maximumAttempts)
+        if (!extractionError.details.retryable || attempt >= this.configuration.maximumAttempts) {
           throw extractionError;
+        }
         const waitMs = Math.min(
           extractionError.details.retryAfterMs ?? 100 * attempt,
           this.configuration.timeoutMs,
@@ -182,7 +225,8 @@ export class PublicHttpFetcher {
       }
     }
     throw (
-      lastError ?? new ExtractionError("EXTRACTION_HTTP_ERROR", "The public page request failed.")
+      lastError ??
+      new ExtractionError("EXTRACTION_HTTP_ERROR", "The public resource request failed.")
     );
   }
 
@@ -191,7 +235,12 @@ export class PublicHttpFetcher {
     signal?: AbortSignal,
   ): Promise<{ statusCode: number; body: string }> {
     const validated = await this.validator.validate(url, signal);
-    const result = await this.#requestWithRedirects(validated, signal, 262_144, true);
+    const result = await this.#requestWithRedirects(
+      validated,
+      signal,
+      262_144,
+      "text/plain,*/*;q=0.1",
+    );
     const contentType = result.contentType?.split(";")[0]?.trim().toLowerCase();
     if (
       contentType !== undefined &&
@@ -209,10 +258,11 @@ export class PublicHttpFetcher {
     initial: ValidatedPublicUrl,
     signal: AbortSignal | undefined,
     maximumBytes: number,
-    robotsRequest: boolean,
+    accept: string,
   ): Promise<{
     statusCode: number;
     contentType?: string;
+    contentDisposition?: string;
     declaredContentLength?: number;
     body: Uint8Array;
     finalUrl: string;
@@ -223,7 +273,10 @@ export class PublicHttpFetcher {
     let redirectCount = 0;
     for (;;) {
       if (visited.has(current.canonicalUrl)) {
-        throw new ExtractionError("REDIRECT_LOOP_DETECTED", "The page entered a redirect loop.");
+        throw new ExtractionError(
+          "REDIRECT_LOOP_DETECTED",
+          "The resource entered a redirect loop.",
+        );
       }
       visited.add(current.canonicalUrl);
       const domain = publicUrlHostname(current.canonicalUrl);
@@ -237,9 +290,7 @@ export class PublicHttpFetcher {
             maximumBytes,
             headers: {
               "User-Agent": this.configuration.userAgent,
-              Accept: robotsRequest
-                ? "text/plain,*/*;q=0.1"
-                : "text/html,application/xhtml+xml;q=0.9,application/ld+json;q=0.8",
+              Accept: accept,
               "Accept-Language": "en,*;q=0.5",
               "Accept-Encoding": "gzip, br, deflate",
             },
@@ -247,12 +298,13 @@ export class PublicHttpFetcher {
           }),
       );
       const contentType = headerValue(response.headers["content-type"])?.trim();
+      const contentDisposition = headerValue(response.headers["content-disposition"])?.trim();
       const declared = Number(headerValue(response.headers["content-length"]) ?? "");
       if (REDIRECT_STATUSES.has(response.statusCode)) {
         if (redirectCount >= this.configuration.maximumRedirects) {
           throw new ExtractionError(
             "REDIRECT_LIMIT_EXCEEDED",
-            "The page exceeded the redirect limit.",
+            "The resource exceeded the redirect limit.",
           );
         }
         const location = headerValue(response.headers.location);
@@ -286,7 +338,7 @@ export class PublicHttpFetcher {
         const retryAfterMs = retryAfterMilliseconds(headerValue(response.headers["retry-after"]));
         throw new ExtractionError(
           response.statusCode === 429 ? "EXTRACTION_RATE_LIMITED" : "EXTRACTION_HTTP_ERROR",
-          `The public page returned HTTP ${String(response.statusCode)}.`,
+          `The public resource returned HTTP ${String(response.statusCode)}.`,
           {
             retryable: true,
             statusCode: response.statusCode,
@@ -297,6 +349,7 @@ export class PublicHttpFetcher {
       return {
         statusCode: response.statusCode,
         ...(contentType === undefined ? {} : { contentType }),
+        ...(contentDisposition === undefined ? {} : { contentDisposition }),
         ...(Number.isFinite(declared) && declared >= 0 ? { declaredContentLength: declared } : {}),
         body: response.body,
         finalUrl: current.canonicalUrl,

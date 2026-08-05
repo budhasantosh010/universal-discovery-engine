@@ -36,6 +36,7 @@ export interface ExtractionRunnerDependencies {
   fetcher?: PublicHttpFetcher;
   extractor?: BasicPublicHtmlExtractor;
   now?: () => Date;
+  allowStructuredDocuments?: boolean;
 }
 
 function unique(values: Array<string | undefined>): string[] {
@@ -99,7 +100,9 @@ export async function runSelectedPublicPageExtraction(
   const now = dependencies.now ?? (() => new Date());
   const startedDate = now();
   const startedMs = Date.now();
-  const frontier = buildCrawlFrontier(searchResults, configuration, startedDate);
+  const frontier = buildCrawlFrontier(searchResults, configuration, startedDate, {
+    allowStructuredDocuments: dependencies.allowStructuredDocuments === true,
+  });
   const dnsResolver = dependencies.dnsResolver ?? new NodeExtractionDnsResolver();
   const validator = new PublicUrlSafetyValidator(dnsResolver);
   const connector = dependencies.connector ?? new NodeSafePublicConnector();

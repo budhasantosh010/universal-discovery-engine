@@ -1,0 +1,13 @@
+tests/fixtures/structured/**/*.doc binary
+tests/fixtures/structured/**/*.docm binary
+tests/fixtures/structured/**/*.docx binary
+tests/fixtures/structured/**/*.epub binary
+tests/fixtures/structured/**/*.odp binary
+tests/fixtures/structured/**/*.ods binary
+tests/fixtures/structured/**/*.odt binary
+tests/fixtures/structured/**/*.pdf binary
+tests/fixtures/structured/**/*.ppt binary
+tests/fixtures/structured/**/*.pptx binary
+tests/fixtures/structured/**/*.xls binary
+tests/fixtures/structured/**/*.xlsm binary
+tests/fixtures/structured/**/*.xlsx binary

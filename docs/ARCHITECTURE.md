@@ -160,3 +160,28 @@ One page failure is isolated. No eligible pages and all-page failure remain vali
 ## Boundaries
 
 C1-I authorizes only bounded depth-zero public HTML/XHTML/direct JSON-LD extraction. It does not install SearXNG, use Crawl4AI/Firecrawl/Scrapy, automate a browser, render JavaScript, extract PDFs/documents/images, run OCR, follow outbound links, crawl sitemaps or domains, bypass challenges, rotate proxies, harvest cookies, query Reddit/YouTube/GitHub/jobs/comments/transcripts, enrich contacts, send outreach, monitor sources, schedule runs, or recursively expand entities.
+
+## C1-I.5 structured-content boundary
+
+C1-I.5 adds a fourth independent control plane:
+
+```text
+StructuredContentMode
+- none
+- selected_resources
+```
+
+`selected_resources` requires `selected_public_pages` extraction. It reuses the exact C1-I frontier and SSRF-safe connector, then routes verified HTML to a deterministic sanitized GFM serializer or verified document bytes to an isolated `@firecrawl/anydoc@0.1.6` worker.
+
+Canonical companion artifacts:
+
+```text
+structured_content.v1
+content_parse_telemetry.v1
+```
+
+The parser stage owns bounded Markdown, sections, tables, safe links, footnotes, asset metadata, quality, parser outcomes, and worker telemetry. It never owns search planning, provider policy, recursive fetching, entity inference, buyer qualification, OCR, JavaScript rendering, or external-link traversal.
+
+Document input and temporary sidecars remain inside project-owned ignored output storage. Worker commands use fixed argument arrays without a shell. Provider secrets and complete environment state are not forwarded. Timeout or cancellation terminates the complete worker process tree. Input and asset bytes are discarded after conversion.
+
+See `docs/C1_I5_UNIVERSAL_CONTENT_PARSING.md` for the complete contract and security boundary.

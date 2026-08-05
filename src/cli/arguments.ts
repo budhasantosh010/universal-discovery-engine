@@ -1,5 +1,5 @@
 import type { LiveProviderPolicy, ProviderRuntimeMode } from "../config/index.js";
-import type { ExtractionMode } from "../extraction/index.js";
+import type { ExtractionMode, StructuredContentMode } from "../extraction/index.js";
 
 export interface CliArguments {
   inputPath: string;
@@ -8,10 +8,13 @@ export interface CliArguments {
   providerPolicy?: LiveProviderPolicy;
   extractionMode?: ExtractionMode;
   maximumExtractions?: number;
+  structuredContentMode?: StructuredContentMode;
+  maximumStructuredResources?: number;
+  maximumDocumentResources?: number;
 }
 
 const USAGE =
-  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--output <artifact.json>]";
+  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--structured-content-mode none|selected_resources] [--max-structured-resources <count>] [--max-document-resources <count>] [--output <artifact.json>]";
 
 function providerMode(value: string | undefined): ProviderRuntimeMode {
   if (value === "fixture_only" || value === "live_search") return value;
@@ -28,10 +31,15 @@ function extractionMode(value: string | undefined): ExtractionMode {
   throw new Error("--extraction-mode requires none or selected_public_pages");
 }
 
-function maximumExtractions(value: string | undefined): number {
+function structuredContentMode(value: string | undefined): StructuredContentMode {
+  if (value === "none" || value === "selected_resources") return value;
+  throw new Error("--structured-content-mode requires none or selected_resources");
+}
+
+function positiveCount(value: string | undefined, flag: string): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
-    throw new Error("--max-extractions requires an integer from 1 to 100");
+    throw new Error(`${flag} requires an integer from 1 to 100`);
   }
   return parsed;
 }
@@ -43,6 +51,9 @@ export function parseCliArguments(args: string[]): CliArguments {
   let configuredProviderPolicy: LiveProviderPolicy | undefined;
   let configuredExtractionMode: ExtractionMode | undefined;
   let configuredMaximumExtractions: number | undefined;
+  let configuredStructuredContentMode: StructuredContentMode | undefined;
+  let configuredMaximumStructuredResources: number | undefined;
+  let configuredMaximumDocumentResources: number | undefined;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -82,7 +93,37 @@ export function parseCliArguments(args: string[]): CliArguments {
       if (configuredMaximumExtractions !== undefined) {
         throw new Error("--max-extractions may be specified only once");
       }
-      configuredMaximumExtractions = maximumExtractions(args[index + 1]);
+      configuredMaximumExtractions = positiveCount(args[index + 1], "--max-extractions");
+      index += 1;
+      continue;
+    }
+    if (argument === "--structured-content-mode") {
+      if (configuredStructuredContentMode !== undefined) {
+        throw new Error("--structured-content-mode may be specified only once");
+      }
+      configuredStructuredContentMode = structuredContentMode(args[index + 1]);
+      index += 1;
+      continue;
+    }
+    if (argument === "--max-structured-resources") {
+      if (configuredMaximumStructuredResources !== undefined) {
+        throw new Error("--max-structured-resources may be specified only once");
+      }
+      configuredMaximumStructuredResources = positiveCount(
+        args[index + 1],
+        "--max-structured-resources",
+      );
+      index += 1;
+      continue;
+    }
+    if (argument === "--max-document-resources") {
+      if (configuredMaximumDocumentResources !== undefined) {
+        throw new Error("--max-document-resources may be specified only once");
+      }
+      configuredMaximumDocumentResources = positiveCount(
+        args[index + 1],
+        "--max-document-resources",
+      );
       index += 1;
       continue;
     }
@@ -102,6 +143,30 @@ export function parseCliArguments(args: string[]): CliArguments {
   ) {
     throw new Error("--max-extractions requires --extraction-mode selected_public_pages");
   }
+  if (
+    configuredStructuredContentMode === "selected_resources" &&
+    configuredExtractionMode !== "selected_public_pages"
+  ) {
+    throw new Error(
+      "STRUCTURED_CONTENT_REQUIRES_EXTRACTION: selected_resources requires --extraction-mode selected_public_pages",
+    );
+  }
+  if (
+    (configuredMaximumStructuredResources !== undefined ||
+      configuredMaximumDocumentResources !== undefined) &&
+    configuredStructuredContentMode !== "selected_resources"
+  ) {
+    throw new Error(
+      "Structured resource limits require --structured-content-mode selected_resources",
+    );
+  }
+  if (
+    configuredMaximumStructuredResources !== undefined &&
+    configuredMaximumDocumentResources !== undefined &&
+    configuredMaximumDocumentResources > configuredMaximumStructuredResources
+  ) {
+    throw new Error("--max-document-resources cannot exceed --max-structured-resources");
+  }
   return {
     inputPath,
     ...(outputPath === undefined ? {} : { outputPath }),
@@ -111,5 +176,14 @@ export function parseCliArguments(args: string[]): CliArguments {
     ...(configuredMaximumExtractions === undefined
       ? {}
       : { maximumExtractions: configuredMaximumExtractions }),
+    ...(configuredStructuredContentMode === undefined
+      ? {}
+      : { structuredContentMode: configuredStructuredContentMode }),
+    ...(configuredMaximumStructuredResources === undefined
+      ? {}
+      : { maximumStructuredResources: configuredMaximumStructuredResources }),
+    ...(configuredMaximumDocumentResources === undefined
+      ? {}
+      : { maximumDocumentResources: configuredMaximumDocumentResources }),
   };
 }

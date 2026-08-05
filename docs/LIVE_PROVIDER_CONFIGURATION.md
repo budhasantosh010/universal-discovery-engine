@@ -174,3 +174,55 @@ pnpm test:live:extraction
 ```
 
 See `docs/C1_I_FRONTIER_AND_BASIC_EXTRACTION.md` for frontier scoring, DNS pinning, redirect and robots behavior, parser limits, and companion artifact contracts.
+
+## Structured-content configuration
+
+Structured parsing is separate from search and basic extraction and remains disabled by default:
+
+```text
+DISCOVERY_STRUCTURED_CONTENT_MODE=none
+DISCOVERY_STRUCTURED_MAX_RESOURCES=8
+DISCOVERY_STRUCTURED_MAX_DOCUMENT_RESOURCES=4
+DISCOVERY_DOCUMENT_MAX_BYTES=20971520
+DISCOVERY_DOCUMENT_PARSE_TIMEOUT_MS=30000
+DISCOVERY_DOCUMENT_WORKER_MAX_ATTEMPTS=1
+DISCOVERY_MARKDOWN_MAX_CHARACTERS=250000
+DISCOVERY_SECTIONS_MAX_PER_RESOURCE=2000
+DISCOVERY_TABLES_MAX_PER_RESOURCE=100
+DISCOVERY_LINKS_MAX_PER_RESOURCE=5000
+DISCOVERY_FOOTNOTES_MAX_PER_RESOURCE=1000
+DISCOVERY_ASSETS_MAX_PER_RESOURCE=1000
+DISCOVERY_TABLE_MAX_ROWS=2000
+DISCOVERY_TABLE_MAX_COLUMNS=100
+DISCOVERY_TABLE_MAX_CELL_CHARACTERS=10000
+DISCOVERY_TABLE_MAX_TOTAL_CELLS=100000
+DISCOVERY_HTML_MARKDOWN_ENABLED=true
+DISCOVERY_ANYDOC_ENABLED=true
+DISCOVERY_ANYDOC_WORKER_CONCURRENCY=1
+DISCOVERY_ANYDOC_TEMP_ROOT=
+```
+
+`selected_resources` requires selected public-page extraction. `DISCOVERY_ANYDOC_TEMP_ROOT`, when supplied, must remain inside the project-owned `outputs` directory. Project B must not forward this path or provider secrets.
+
+CLI:
+
+```bash
+pnpm discover <request.json> \
+  --provider-mode live_search \
+  --provider-policy free_only \
+  --extraction-mode selected_public_pages \
+  --structured-content-mode selected_resources \
+  --max-extractions 8 \
+  --max-structured-resources 8 \
+  --max-document-resources 4 \
+  --output outputs/live/search-results.v2.json
+```
+
+Opt-in proof:
+
+```powershell
+$env:RUN_LIVE_STRUCTURED_CONTENT_TESTS = "1"
+pnpm test:live:structured-content
+```
+
+See `docs/C1_I5_UNIVERSAL_CONTENT_PARSING.md`.

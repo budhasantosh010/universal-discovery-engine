@@ -30,7 +30,7 @@ function densityScore(node: HTMLElement): number {
   return text.length * (1 - linkRatio) + sentences * 50 + headings * 100 + paragraphs * 25;
 }
 
-function selectedCandidate(root: HTMLElement): {
+export function selectMainContent(root: HTMLElement): {
   node: HTMLElement;
   method: string;
   confidence: number;
@@ -66,7 +66,7 @@ export function extractMainText(
   maximumCharacters: number,
   minimumUsefulCharacters: number,
 ): MainTextExtraction | undefined {
-  const candidate = selectedCandidate(root);
+  const candidate = selectMainContent(root);
   const normalized = usefulText(candidate.node);
   if (normalized.length < minimumUsefulCharacters) return undefined;
   const truncated = truncateText(normalized, maximumCharacters);

@@ -24,6 +24,26 @@ export const MANUAL_ONLY_HOSTS = new Set([
   "www.tiktok.com",
 ]);
 
+export const STRUCTURED_DOCUMENT_PATH_EXTENSIONS = new Set([
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".docm",
+  ".ppt",
+  ".pptx",
+  ".pptm",
+  ".xls",
+  ".xlsx",
+  ".xlsm",
+  ".xlsb",
+  ".odt",
+  ".ods",
+  ".odp",
+  ".rtf",
+  ".epub",
+  ".csv",
+]);
+
 export const BLOCKED_PATH_EXTENSIONS = [
   ".pdf",
   ".doc",

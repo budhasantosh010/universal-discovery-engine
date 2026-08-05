@@ -25,6 +25,9 @@ beforeEach(() => {
     frontierPath: "crawl-frontier.v1.json",
     extractedContentPath: "extracted-content.v1.json",
     extractionTelemetryPath: "extraction-run-telemetry.v1.json",
+    structuredContentMode: "selected_resources",
+    structuredContentPath: "structured-content.v1.json",
+    contentParseTelemetryPath: "content-parse-telemetry.v1.json",
   });
 });
 
@@ -55,6 +58,43 @@ describe("CLI extraction option forwarding", () => {
     );
   });
 
+  it("forwards structured parsing mode and budgets through the existing discover command", async () => {
+    const code = await main([
+      "request.json",
+      "--provider-mode",
+      "fixture_only",
+      "--extraction-mode",
+      "selected_public_pages",
+      "--structured-content-mode",
+      "selected_resources",
+      "--max-extractions",
+      "8",
+      "--max-structured-resources",
+      "6",
+      "--max-document-resources",
+      "3",
+    ]);
+
+    expect(code).toBe(0);
+    expect(runDiscoveryFromFile).toHaveBeenCalledWith(
+      "request.json",
+      undefined,
+      expect.objectContaining({
+        extractionMode: "selected_public_pages",
+        maximumExtractions: 8,
+        structuredContentMode: "selected_resources",
+        maximumStructuredResources: 6,
+        maximumDocumentResources: 3,
+      }),
+    );
+  });
+
+  it("rejects structured parsing without selected public-page extraction", async () => {
+    const code = await main(["request.json", "--structured-content-mode", "selected_resources"]);
+    expect(code).not.toBe(0);
+    expect(runDiscoveryFromFile).not.toHaveBeenCalled();
+  });
+
   it("preserves the default search-only call when extraction options are absent", async () => {
     const code = await main(["request.json"]);
 
@@ -63,5 +103,8 @@ describe("CLI extraction option forwarding", () => {
     expect(options).toMatchObject({ providerMode: "fixture_only", environment: {} });
     expect(options).not.toHaveProperty("extractionMode");
     expect(options).not.toHaveProperty("maximumExtractions");
+    expect(options).not.toHaveProperty("structuredContentMode");
+    expect(options).not.toHaveProperty("maximumStructuredResources");
+    expect(options).not.toHaveProperty("maximumDocumentResources");
   });
 });

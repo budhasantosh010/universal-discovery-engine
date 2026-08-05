@@ -14,7 +14,11 @@ import {
 } from "../contracts/index.js";
 import { ExtractionError } from "../fetch/extraction-error.js";
 import { canonicalizePublicUrl, publicUrlHostname } from "../security/url-canonicalizer.js";
-import { BLOCKED_PATH_EXTENSIONS, MANUAL_ONLY_HOSTS } from "./frontier-policy.js";
+import {
+  BLOCKED_PATH_EXTENSIONS,
+  MANUAL_ONLY_HOSTS,
+  STRUCTURED_DOCUMENT_PATH_EXTENSIONS,
+} from "./frontier-policy.js";
 import { scoreFrontierCandidate } from "./frontier-scorer.js";
 
 function emptyComponents(): CrawlFrontierItemV1["priorityComponents"] {
@@ -35,9 +39,11 @@ function fallbackItemId(requestId: string, result: NormalizedDiscoveryResultV2):
   return `frontier_${sha256Hex(`${requestId}\n${result.id}\n${result.url}`)}`;
 }
 
-function blockedExtension(url: URL): boolean {
+function blockedExtension(url: URL, allowStructuredDocuments: boolean): boolean {
   const path = url.pathname.toLowerCase();
-  return BLOCKED_PATH_EXTENSIONS.some((extension) => path.endsWith(extension));
+  const matched = BLOCKED_PATH_EXTENSIONS.find((extension) => path.endsWith(extension));
+  if (matched === undefined) return false;
+  return !(allowStructuredDocuments && STRUCTURED_DOCUMENT_PATH_EXTENSIONS.has(matched));
 }
 
 function blockedCandidate(
@@ -67,6 +73,7 @@ export function buildCrawlFrontier(
   searchResults: SearchResultsArtifactV2,
   configuration: ExtractionConfiguration,
   now: Date = new Date(),
+  options: { allowStructuredDocuments?: boolean } = {},
 ): CrawlFrontierArtifactV1 {
   if (configuration.mode !== "selected_public_pages") {
     throw new ExtractionError(
@@ -95,7 +102,7 @@ export function buildCrawlFrontier(
     }
     const url = new URL(canonicalUrl);
     const domain = publicUrlHostname(canonicalUrl);
-    if (blockedExtension(url)) {
+    if (blockedExtension(url, options.allowStructuredDocuments === true)) {
       items.push({
         ...blockedCandidate(searchResults.requestId, result, "EXTRACTION_CONTENT_TYPE_UNSUPPORTED"),
         frontierItemId: deterministicFrontierItemId(

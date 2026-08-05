@@ -446,3 +446,47 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Forwarded both parsed fields through the CLI boundary, added a mocked composition-root regression test for extraction and search-only calls, reran the complete offline and live suites, and proved the actual command writes all three sidecars.<br>
 **Status:** Resolved.<br>
 **One-line solution:** Test executable composition boundaries, not only their parser and domain-runner halves in isolation.
+
+### 39. Same-file batch edits repeatedly restored an earlier snapshot
+
+**What:** Several multi-replacement edits against the same file retained only the final snapshot and silently restored earlier replacements.<br>
+**Where:** The structured router, worker client, CLI composition root, and frontier integration during C1-I.5.<br>
+**When:** While using batched exact-string edits for multiple locations in one file.<br>
+**Why:** The editor evaluated same-file replacements against one original snapshot rather than chaining the results.<br>
+**How:** Strict TypeScript and direct file inspection showed missing imports, reverted switch branches, and partially applied process types.<br>
+**Tried:** Replaced affected files coherently or applied one guarded edit per file operation.<br>
+**Status:** Resolved.<br>
+**One-line solution:** Never batch multiple replacements for the same file; write the complete file or apply sequential guarded edits.
+
+### 40. The first HTML code-block serializer preserved the code wrapper as text
+
+**What:** A `<pre><code class="language-js">` block rendered the literal code element wrapper instead of a fenced JavaScript block.<br>
+**Where:** `src/extraction/structured/html/html-markdown-renderer.ts`.<br>
+**When:** The first structure-preservation test.<br>
+**Why:** `node-html-parser` represents raw preformatted children differently from normal element children in this case.<br>
+**How:** The test received a generic fence containing `<code ...>` markup.<br>
+**Tried:** Added a bounded pre/code wrapper extraction path, decoded its inert inner content, and preserved the language class.<br>
+**Status:** Resolved.<br>
+**One-line solution:** Treat preformatted raw children as a bounded wrapper case instead of serializing their HTML markup as code text.
+
+### 41. The first Windows process-tree proof exited before spawning long enough to test cleanup
+
+**What:** The controlled worker intended to spawn a child process exited with code 1 before the timeout path.<br>
+**Where:** `tests/fixtures/structured/workers/process-tree.mjs`.<br>
+**When:** The first worker lifecycle matrix.<br>
+**Why:** The fixture attempted to write its child PID into a marker subdirectory that did not exist.<br>
+**How:** The client returned `DOCUMENT_WORKER_EXIT_FAILED` instead of `DOCUMENT_WORKER_TIMEOUT`.<br>
+**Tried:** Created the project-owned marker directory inside the ignored test root before writing the PID.<br>
+**Status:** Resolved; the rerun proved the child PID no longer existed after Windows tree termination.<br>
+**One-line solution:** Initialize controlled test fixture state before entering the long-running worker path.
+
+### 42. Structured mutation validation initially reported digest mismatch before private URL rejection
+
+**What:** Mutating a valid artifact to a private final URL produced the generic deterministic-ID mismatch first.<br>
+**Where:** `validateStructuredContentArtifactSet`.<br>
+**When:** The first cross-format artifact mutation test.<br>
+**Why:** Deterministic artifact-ID verification ran before per-item structural and security checks.<br>
+**How:** The assertion received `STRUCTURED_CONTENT_DIGEST_MISMATCH` instead of the specific private-URL taxonomy.<br>
+**Tried:** Moved deterministic ID verification after URL, reference, hash, section, table, link, asset, and telemetry validation.<br>
+**Status:** Resolved.<br>
+**One-line solution:** Validate specific security and contract invariants before aggregate deterministic identity.

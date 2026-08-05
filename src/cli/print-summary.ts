@@ -1,5 +1,5 @@
 import type { LiveProviderPolicy, ProviderRuntimeMode } from "../config/index.js";
-import type { ExtractionMode } from "../extraction/index.js";
+import type { ExtractionMode, StructuredContentMode } from "../extraction/index.js";
 import type { DiscoveryRunResult } from "../runner/index.js";
 
 export function formatDiscoverySummary(
@@ -14,6 +14,9 @@ export function formatDiscoverySummary(
     frontierPath?: string;
     extractedContentPath?: string;
     extractionTelemetryPath?: string;
+    structuredContentMode?: StructuredContentMode;
+    structuredContentPath?: string;
+    contentParseTelemetryPath?: string;
   } = {},
 ): string {
   const artifact = result.artifact;
@@ -23,6 +26,7 @@ export function formatDiscoverySummary(
     `provider mode: ${options.providerMode ?? "fixture_only"}`,
     `provider policy: ${options.providerPolicy ?? "free_only"}`,
     `extraction mode: ${options.extractionMode ?? "none"}`,
+    `structured content mode: ${options.structuredContentMode ?? "none"}`,
     `domain packs: ${artifact.domainPackIds.join(", ")}`,
     `plans generated: ${String(artifact.summary.queriesPlanned)}`,
     `queries executed: ${String(artifact.summary.queriesExecuted)}`,
@@ -46,5 +50,11 @@ export function formatDiscoverySummary(
     ...(options.extractionTelemetryPath === undefined
       ? []
       : [`extraction telemetry path: ${options.extractionTelemetryPath}`]),
+    ...(options.structuredContentPath === undefined
+      ? []
+      : [`structured content path: ${options.structuredContentPath}`]),
+    ...(options.contentParseTelemetryPath === undefined
+      ? []
+      : [`content parse telemetry path: ${options.contentParseTelemetryPath}`]),
   ].join("\n");
 }

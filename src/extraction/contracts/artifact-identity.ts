@@ -49,3 +49,49 @@ export function deterministicExtractionItemId(
 ): string {
   return `extraction_${sha256Hex(`${requestId}\n${frontierItemId}\n${canonicalUrl}`)}`;
 }
+
+export function deterministicStructuredContentItemId(input: {
+  requestId: string;
+  sourceResultId: string;
+  frontierItemId: string;
+  canonicalUrl: string;
+  parserProviderId: string;
+  parserVersion: string;
+}): string {
+  return `structured_${sha256Hex(
+    [
+      input.requestId,
+      input.sourceResultId,
+      input.frontierItemId,
+      input.canonicalUrl,
+      input.parserProviderId,
+      input.parserVersion,
+    ].join("\n"),
+  )}`;
+}
+
+export function deterministicStructuredSectionId(input: {
+  structuredContentItemId: string;
+  sequence: number;
+  sectionType: string;
+  contentHash: string;
+}): string {
+  return `section_${sha256Hex(
+    [
+      input.structuredContentItemId,
+      String(input.sequence),
+      input.sectionType,
+      input.contentHash,
+    ].join("\n"),
+  )}`;
+}
+
+export function deterministicStructuredTableId(input: {
+  structuredContentItemId: string;
+  sequence: number;
+  contentHash: string;
+}): string {
+  return `table_${sha256Hex(
+    [input.structuredContentItemId, String(input.sequence), input.contentHash].join("\n"),
+  )}`;
+}
