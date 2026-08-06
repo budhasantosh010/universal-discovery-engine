@@ -1,10 +1,18 @@
+import { resolve } from "node:path";
 import {
   parseLiveProviderConfiguration,
   publicConfigurationFingerprint,
   type LiveProviderPolicy,
   type ProviderRuntimeMode,
 } from "../config/index.js";
-import { DiscoveryRequestV1Schema, type DiscoveryRequestV1 } from "../contracts/index.js";
+import {
+  DiscoveryRequestV1Schema,
+  ProviderPolicyTraceV1Schema,
+  SearchExecutionPlanV1Schema,
+  type DiscoveryRequestV1,
+  type ProviderPolicyAttemptV1,
+  type ProviderPolicyQueryTraceV1,
+} from "../contracts/index.js";
 import {
   parseExtractionConfiguration,
   parseStructuredContentConfiguration,
@@ -16,15 +24,29 @@ import {
   type StructuredContentRunnerDependencies,
 } from "../extraction/index.js";
 import {
+  executeSearchPlan,
   LiveProviderRunTelemetryV1Schema,
   summarizeLiveProviderUsage,
 } from "../execution/index.js";
+import { normalizeResult } from "../normalization/index.js";
+import {
+  assertProviderAllowedByPolicy,
+  executePolicyRoute,
+  routeProviders,
+} from "../providers/index.js";
 import {
   createDefaultFixtureContext,
   createLiveDiscoveryContext,
   runDiscovery,
 } from "../runner/index.js";
-import { resolve } from "node:path";
+import {
+  parseSourceAdapterConfiguration,
+  runSelectedHiringSourceAdapters,
+  type ExecutableSourceFamily,
+  type HiringSourceRunnerDependencies,
+  type SourceAdapterMode,
+} from "../source-adapters/index.js";
+import { sha256Hex } from "../extraction/contracts/artifact-identity.js";
 import { readRequestFile } from "./read-request.js";
 import { writeArtifactAtomically } from "./write-artifact.js";
 import { writeJsonAtomically } from "./write-json-atomically.js";
@@ -75,6 +97,22 @@ export function contentParseTelemetryOutputPath(outputPath: string): string {
   return companionOutputPath(outputPath, "content-parse-telemetry.v1.json");
 }
 
+export function sourceTargetPlanOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "source-target-plan.v1.json");
+}
+
+export function jobCollectionOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "job-collection.v1.json");
+}
+
+export function hiringSignalsOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "hiring-signals.v1.json");
+}
+
+export function sourceAdapterTelemetryOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "source-adapter-run-telemetry.v1.json");
+}
+
 function liveRequest(input: unknown, policy: LiveProviderPolicy): DiscoveryRequestV1 {
   const request = DiscoveryRequestV1Schema.parse(input);
   return DiscoveryRequestV1Schema.parse({
@@ -95,8 +133,49 @@ export interface RunDiscoveryFromFileOptions {
   maximumStructuredResources?: number;
   maximumDocumentResources?: number;
   structuredDependencies?: StructuredContentRunnerDependencies;
+  sourceAdapterMode?: SourceAdapterMode;
+  sourceFamilies?: ExecutableSourceFamily[];
+  maximumHiringTargets?: number;
+  maximumHiringBoardsPerTarget?: number;
+  maximumHiringJobsPerBoard?: number;
+  sourceAdapterDependencies?: HiringSourceRunnerDependencies;
   environment?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
+}
+
+function traceForDirectProvider(input: {
+  queryId: string;
+  providerId: string;
+  paid: boolean;
+  success: boolean;
+  acceptedResults: number;
+  failureCode?: string;
+}): ProviderPolicyQueryTraceV1 {
+  const attempt: ProviderPolicyAttemptV1 = {
+    providerId: input.providerId,
+    order: 1,
+    attempted: true,
+    outcome: input.success ? (input.acceptedResults > 0 ? "success" : "zero_results") : "failed",
+    acceptedResults: input.acceptedResults,
+    uniqueDomains: 0,
+    duplicateRatio: 0,
+    paid: input.paid,
+    ...(input.failureCode === undefined ? {} : { safeFailureCode: input.failureCode }),
+  };
+  return {
+    queryId: input.queryId,
+    sourceZone: "general_web",
+    searchMethod: "keyword_search",
+    attempts: [attempt],
+    finalDecision: input.success
+      ? input.paid
+        ? "paid_fallback_used"
+        : "sufficient_free_coverage"
+      : "all_providers_failed",
+    ...(input.paid && input.success
+      ? { paidFallbackReason: "The configured paid_deep policy permits direct paid search." }
+      : {}),
+  };
 }
 
 export async function runDiscoveryFromFile(
@@ -118,6 +197,14 @@ export async function runDiscoveryFromFile(
     options.maximumStructuredResources,
     options.maximumDocumentResources,
   );
+  const sourceConfiguration = parseSourceAdapterConfiguration(
+    environment,
+    options.sourceAdapterMode,
+    options.sourceFamilies,
+    options.maximumHiringTargets,
+    options.maximumHiringBoardsPerTarget,
+    options.maximumHiringJobsPerBoard,
+  );
   if (
     structuredConfiguration.mode === "selected_resources" &&
     extractionConfiguration.mode !== "selected_public_pages"
@@ -128,7 +215,9 @@ export async function runDiscoveryFromFile(
   }
   const untrustedRequest = await readRequestFile(inputPath);
   const request =
-    mode === "live_search" ? liveRequest(untrustedRequest, configuration.policy) : untrustedRequest;
+    mode === "live_search"
+      ? liveRequest(untrustedRequest, configuration.policy)
+      : DiscoveryRequestV1Schema.parse(untrustedRequest);
   const context =
     mode === "live_search"
       ? createLiveDiscoveryContext(configuration)
@@ -138,47 +227,6 @@ export async function runDiscoveryFromFile(
   const result = await runDiscovery(request, context);
   const resolvedOutput = resolve(outputPath ?? defaultOutputPath(inputPath));
   await writeArtifactAtomically(resolvedOutput, result.artifact);
-
-  let liveArtifacts:
-    | {
-        telemetryPath: string;
-        telemetry: ReturnType<typeof LiveProviderRunTelemetryV1Schema.parse>;
-        policyTracePath: string;
-        policyTrace: NonNullable<typeof result.policyTrace>;
-      }
-    | undefined;
-
-  if (mode === "live_search") {
-    if (context.liveBudget === undefined) {
-      throw new Error("Live discovery completed without an initialized provider budget.");
-    }
-    const telemetry = LiveProviderRunTelemetryV1Schema.parse({
-      schemaVersion: "1.0",
-      artifactKind: "live_provider_run_telemetry.v1",
-      requestId: result.artifact.requestId,
-      providerMode: mode,
-      configurationFingerprint: publicConfigurationFingerprint(configuration),
-      generatedAt: context.clock.now(),
-      providerExecutions: result.providerExecutions,
-      budget: context.liveBudget.snapshot(),
-      usage: summarizeLiveProviderUsage(result.providerExecutions),
-      warnings: result.artifact.warnings,
-    });
-    const resolvedTelemetry = telemetryOutputPath(resolvedOutput);
-    await writeJsonAtomically(resolvedTelemetry, telemetry);
-
-    if (result.policyTrace === undefined) {
-      throw new Error("Live discovery completed without a provider policy trace.");
-    }
-    const resolvedPolicyTrace = policyTraceOutputPath(resolvedOutput);
-    await writeJsonAtomically(resolvedPolicyTrace, result.policyTrace);
-    liveArtifacts = {
-      telemetryPath: resolvedTelemetry,
-      telemetry,
-      policyTracePath: resolvedPolicyTrace,
-      policyTrace: result.policyTrace,
-    };
-  }
 
   let extractionArtifacts:
     | {
@@ -253,6 +301,201 @@ export async function runDiscoveryFromFile(
     };
   }
 
+  const additionalPolicyQueries: ProviderPolicyQueryTraceV1[] = [];
+  const sourceDependencies: HiringSourceRunnerDependencies = {
+    ...(options.sourceAdapterDependencies ?? {}),
+  };
+  if (
+    sourceConfiguration.mode === "selected_sources" &&
+    sourceConfiguration.sourceFamilies.includes("hiring") &&
+    sourceDependencies.search === undefined &&
+    mode === "live_search"
+  ) {
+    sourceDependencies.search = async (target, queries, signal) => {
+      const output: Array<{ url: string; companyNameObserved?: string }> = [];
+      for (const [index, query] of queries.entries()) {
+        const queryId = `source_adapter_query_${sha256Hex(`${result.artifact.requestId}\n${target.targetId}\n${query}`)}`;
+        const plan = SearchExecutionPlanV1Schema.parse({
+          id: queryId,
+          requestId: result.artifact.requestId,
+          subproblemId: `source_adapter_target_${target.targetId}`,
+          discoveryGoal: "source_mapping",
+          query,
+          sourceZone: "general_web",
+          searchMethod: "keyword_search",
+          signalIntent: "hiring",
+          searchDepth: "shallow",
+          providerPreference: request.providerPreference,
+          domainPackIds: [],
+          maximumResults: Math.min(10, configuration.budgets.maximumResultsPerProvider),
+          stopPolicy: {
+            maximumQueries: 1,
+            maximumResults: Math.min(10, configuration.budgets.maximumResultsPerProvider),
+            maximumExpansionDepth: 0,
+            maximumRuntimeMs: sourceConfiguration.hiring.providerTimeoutMs,
+            maximumPaidCredits: configuration.policy === "free_only" ? 0 : 1,
+          },
+          negative: false,
+        });
+        const route = routeProviders(plan, context.providers, configuration);
+        if (route.behavior === "policy") {
+          const executed = await executePolicyRoute({ plan, route, context, configuration });
+          additionalPolicyQueries.push(executed.trace);
+          for (const normalized of executed.results.map(normalizeResult)) {
+            output.push({
+              url: normalized.url,
+              ...(normalized.authorOrCompany === undefined
+                ? {}
+                : { companyNameObserved: normalized.authorOrCompany }),
+            });
+          }
+          continue;
+        }
+        for (const provider of route.providers) {
+          assertProviderAllowedByPolicy(provider, configuration);
+          const batch = await executeSearchPlan({
+            executionId: context.idGenerator.next("execution"),
+            plan,
+            provider,
+            now: () => context.clock.now(),
+            ...(signal === undefined ? {} : { signal }),
+            ...(context.liveExecutions === undefined
+              ? {}
+              : { liveExecutions: context.liveExecutions }),
+          });
+          const normalized = batch.results.map(normalizeResult);
+          for (const item of normalized) {
+            output.push({
+              url: item.url,
+              ...(item.authorOrCompany === undefined
+                ? {}
+                : { companyNameObserved: item.authorOrCompany }),
+            });
+          }
+          additionalPolicyQueries.push(
+            traceForDirectProvider({
+              queryId,
+              providerId: provider.id,
+              paid: provider.category === "paid",
+              success: batch.errors.length === 0,
+              acceptedResults: normalized.length,
+              ...(batch.errors[0]?.code === undefined ? {} : { failureCode: batch.errors[0].code }),
+            }),
+          );
+          if (route.behavior !== "fanout" && normalized.length > 0) break;
+        }
+        if (index + 1 >= sourceConfiguration.hiring.maximumDiscoveryQueriesPerTarget) break;
+      }
+      return [...new Map(output.map((item) => [item.url, item])).values()];
+    };
+  }
+
+  let sourceAdapterArtifacts:
+    | {
+        sourceAdapterMode: "selected_sources";
+        sourceTargetPlanPath: string;
+        jobCollectionPath: string;
+        hiringSignalsPath: string;
+        sourceAdapterTelemetryPath: string;
+        sourceAdapters: Awaited<ReturnType<typeof runSelectedHiringSourceAdapters>>;
+      }
+    | undefined;
+
+  if (sourceConfiguration.mode === "selected_sources") {
+    const sourceAdapters = await runSelectedHiringSourceAdapters({
+      request,
+      searchResults: result.artifact,
+      ...(extractionArtifacts === undefined
+        ? {}
+        : { extractedContent: extractionArtifacts.extraction.extractedContent }),
+      ...(structuredArtifacts === undefined
+        ? {}
+        : { structuredContent: structuredArtifacts.structured.structuredContent }),
+      sourceConfiguration,
+      extractionConfiguration,
+      providerPolicy: configuration.policy,
+      dependencies: sourceDependencies,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    const sourceTargetPlanPath = sourceTargetPlanOutputPath(resolvedOutput);
+    const jobCollectionPath = jobCollectionOutputPath(resolvedOutput);
+    const hiringSignalsPath = hiringSignalsOutputPath(resolvedOutput);
+    const sourceAdapterTelemetryPath = sourceAdapterTelemetryOutputPath(resolvedOutput);
+    await writeJsonAtomically(sourceTargetPlanPath, sourceAdapters.sourceTargetPlan);
+    await writeJsonAtomically(jobCollectionPath, sourceAdapters.jobCollection);
+    await writeJsonAtomically(hiringSignalsPath, sourceAdapters.hiringSignals);
+    await writeJsonAtomically(sourceAdapterTelemetryPath, sourceAdapters.telemetry);
+    sourceAdapterArtifacts = {
+      sourceAdapterMode: "selected_sources",
+      sourceTargetPlanPath,
+      jobCollectionPath,
+      hiringSignalsPath,
+      sourceAdapterTelemetryPath,
+      sourceAdapters,
+    };
+  }
+
+  let liveArtifacts:
+    | {
+        telemetryPath: string;
+        telemetry: ReturnType<typeof LiveProviderRunTelemetryV1Schema.parse>;
+        policyTracePath: string;
+        policyTrace: ReturnType<typeof ProviderPolicyTraceV1Schema.parse>;
+      }
+    | undefined;
+
+  if (mode === "live_search") {
+    if (context.liveBudget === undefined) {
+      throw new Error("Live discovery completed without an initialized provider budget.");
+    }
+    const providerExecutions = context.liveExecutions?.list() ?? result.providerExecutions;
+    const telemetry = LiveProviderRunTelemetryV1Schema.parse({
+      schemaVersion: "1.0",
+      artifactKind: "live_provider_run_telemetry.v1",
+      requestId: result.artifact.requestId,
+      providerMode: mode,
+      configurationFingerprint: publicConfigurationFingerprint(configuration),
+      generatedAt: context.clock.now(),
+      providerExecutions,
+      budget: context.liveBudget.snapshot(),
+      usage: summarizeLiveProviderUsage(providerExecutions),
+      warnings: result.artifact.warnings,
+    });
+    const resolvedTelemetry = telemetryOutputPath(resolvedOutput);
+    await writeJsonAtomically(resolvedTelemetry, telemetry);
+
+    if (result.policyTrace === undefined) {
+      throw new Error("Live discovery completed without a provider policy trace.");
+    }
+    const allQueries = [...result.policyTrace.queries, ...additionalPolicyQueries];
+    const policyTrace = ProviderPolicyTraceV1Schema.parse({
+      ...result.policyTrace,
+      queries: allQueries,
+      paidProviderAttempted: allQueries.some((query) =>
+        query.attempts.some((attempt) => attempt.paid && attempt.attempted),
+      ),
+      paidFallbackUsed: allQueries.some((query) => query.finalDecision === "paid_fallback_used"),
+      warnings: [
+        ...new Set([
+          ...result.policyTrace.warnings,
+          ...(additionalPolicyQueries.length === 0
+            ? []
+            : [
+                "Bounded careers-source discovery reused the current Provider Router and provider policy.",
+              ]),
+        ]),
+      ],
+    });
+    const resolvedPolicyTrace = policyTraceOutputPath(resolvedOutput);
+    await writeJsonAtomically(resolvedPolicyTrace, policyTrace);
+    liveArtifacts = {
+      telemetryPath: resolvedTelemetry,
+      telemetry,
+      policyTracePath: resolvedPolicyTrace,
+      policyTrace,
+    };
+  }
+
   return {
     result,
     outputPath: resolvedOutput,
@@ -260,8 +503,11 @@ export async function runDiscoveryFromFile(
     providerPolicy: configuration.policy,
     extractionMode: extractionConfiguration.mode,
     structuredContentMode: structuredConfiguration.mode,
+    sourceAdapterMode: sourceConfiguration.mode,
+    sourceFamilies: sourceConfiguration.sourceFamilies,
     ...(liveArtifacts ?? {}),
     ...(extractionArtifacts ?? {}),
     ...(structuredArtifacts ?? {}),
+    ...(sourceAdapterArtifacts ?? {}),
   };
 }

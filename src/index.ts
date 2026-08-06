@@ -13,3 +13,4 @@ export * from "./providers/index.js";
 export * from "./request/index.js";
 export * from "./runner/index.js";
 export * from "./sources/index.js";
+export * from "./source-adapters/index.js";

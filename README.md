@@ -1,5 +1,11 @@
 # Universal Discovery Engine
 
+## Current milestone: C1-J.0 + C1-J.1 public hiring intelligence
+
+The engine now has an opt-in, read-only `hiring` source family. It deterministically plans public company targets, discovers and validates official careers/ATS relationships, retrieves current public postings from Greenhouse, Ashby, Lever, Workable, optional authenticated-free SmartRecruiters, existing JobPosting JSON-LD, and conservative generic careers pages, then emits `source_target_plan.v1`, `job_collection.v1`, `hiring_signals.v1`, and `source_adapter_run_telemetry.v1` companion artifacts.
+
+Source adapters remain disabled by default, all prior C1-I.5 behavior is preserved, and no candidate, application-submission, private ATS, contact, outreach, browser-automation, historical-monitoring, budget, or purchase-intent capability is added.
+
 Provider-independent discovery infrastructure that compiles `discovery_request.v1`, plans searches, routes replaceable providers, normalizes and deduplicates results, reports coverage honestly, and writes validated `search_results.v2` artifacts.
 
 C1-I adds a separate, opt-in frontier and basic public-page extraction layer. C1-I.5 adds an independent structured-content stage without changing the frozen search or C1-I contracts:

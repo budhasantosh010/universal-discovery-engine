@@ -1,5 +1,9 @@
 import type { LiveProviderPolicy, ProviderRuntimeMode } from "../config/index.js";
 import type { ExtractionMode, StructuredContentMode } from "../extraction/index.js";
+import type {
+  ExecutableSourceFamily,
+  SourceAdapterMode,
+} from "../source-adapters/config/source-adapter-config.js";
 
 export interface CliArguments {
   inputPath: string;
@@ -11,10 +15,15 @@ export interface CliArguments {
   structuredContentMode?: StructuredContentMode;
   maximumStructuredResources?: number;
   maximumDocumentResources?: number;
+  sourceAdapterMode?: SourceAdapterMode;
+  sourceFamilies?: ExecutableSourceFamily[];
+  maximumHiringTargets?: number;
+  maximumHiringBoardsPerTarget?: number;
+  maximumHiringJobsPerBoard?: number;
 }
 
 const USAGE =
-  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--structured-content-mode none|selected_resources] [--max-structured-resources <count>] [--max-document-resources <count>] [--output <artifact.json>]";
+  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--structured-content-mode none|selected_resources] [--max-structured-resources <count>] [--max-document-resources <count>] [--source-adapter-mode none|selected_sources] [--source-families hiring] [--max-hiring-targets <count>] [--max-hiring-boards-per-target <count>] [--max-hiring-jobs-per-board <count>] [--output <artifact.json>]";
 
 function providerMode(value: string | undefined): ProviderRuntimeMode {
   if (value === "fixture_only" || value === "live_search") return value;
@@ -36,10 +45,31 @@ function structuredContentMode(value: string | undefined): StructuredContentMode
   throw new Error("--structured-content-mode requires none or selected_resources");
 }
 
-function positiveCount(value: string | undefined, flag: string): number {
+function sourceAdapterMode(value: string | undefined): SourceAdapterMode {
+  if (value === "none" || value === "selected_sources") return value;
+  throw new Error("--source-adapter-mode requires none or selected_sources");
+}
+
+function sourceFamilies(value: string | undefined): ExecutableSourceFamily[] {
+  if (!value) throw new Error("--source-families requires hiring");
+  const values = [
+    ...new Set(
+      value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (values.length === 0 || values.some((family) => family !== "hiring")) {
+    throw new Error("--source-families currently supports only hiring");
+  }
+  return values as ExecutableSourceFamily[];
+}
+
+function boundedCount(value: string | undefined, flag: string, maximum: number): number {
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
-    throw new Error(`${flag} requires an integer from 1 to 100`);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > maximum) {
+    throw new Error(`${flag} requires an integer from 1 to ${String(maximum)}`);
   }
   return parsed;
 }
@@ -54,6 +84,11 @@ export function parseCliArguments(args: string[]): CliArguments {
   let configuredStructuredContentMode: StructuredContentMode | undefined;
   let configuredMaximumStructuredResources: number | undefined;
   let configuredMaximumDocumentResources: number | undefined;
+  let configuredSourceAdapterMode: SourceAdapterMode | undefined;
+  let configuredSourceFamilies: ExecutableSourceFamily[] | undefined;
+  let configuredMaximumHiringTargets: number | undefined;
+  let configuredMaximumHiringBoardsPerTarget: number | undefined;
+  let configuredMaximumHiringJobsPerBoard: number | undefined;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -66,63 +101,101 @@ export function parseCliArguments(args: string[]): CliArguments {
       continue;
     }
     if (argument === "--provider-mode") {
-      if (configuredProviderMode !== undefined) {
+      if (configuredProviderMode !== undefined)
         throw new Error("--provider-mode may be specified only once");
-      }
       configuredProviderMode = providerMode(args[index + 1]);
       index += 1;
       continue;
     }
     if (argument === "--provider-policy") {
-      if (configuredProviderPolicy !== undefined) {
+      if (configuredProviderPolicy !== undefined)
         throw new Error("--provider-policy may be specified only once");
-      }
       configuredProviderPolicy = providerPolicy(args[index + 1]);
       index += 1;
       continue;
     }
     if (argument === "--extraction-mode") {
-      if (configuredExtractionMode !== undefined) {
+      if (configuredExtractionMode !== undefined)
         throw new Error("--extraction-mode may be specified only once");
-      }
       configuredExtractionMode = extractionMode(args[index + 1]);
       index += 1;
       continue;
     }
     if (argument === "--max-extractions") {
-      if (configuredMaximumExtractions !== undefined) {
+      if (configuredMaximumExtractions !== undefined)
         throw new Error("--max-extractions may be specified only once");
-      }
-      configuredMaximumExtractions = positiveCount(args[index + 1], "--max-extractions");
+      configuredMaximumExtractions = boundedCount(args[index + 1], "--max-extractions", 100);
       index += 1;
       continue;
     }
     if (argument === "--structured-content-mode") {
-      if (configuredStructuredContentMode !== undefined) {
+      if (configuredStructuredContentMode !== undefined)
         throw new Error("--structured-content-mode may be specified only once");
-      }
       configuredStructuredContentMode = structuredContentMode(args[index + 1]);
       index += 1;
       continue;
     }
     if (argument === "--max-structured-resources") {
-      if (configuredMaximumStructuredResources !== undefined) {
+      if (configuredMaximumStructuredResources !== undefined)
         throw new Error("--max-structured-resources may be specified only once");
-      }
-      configuredMaximumStructuredResources = positiveCount(
+      configuredMaximumStructuredResources = boundedCount(
         args[index + 1],
         "--max-structured-resources",
+        100,
       );
       index += 1;
       continue;
     }
     if (argument === "--max-document-resources") {
-      if (configuredMaximumDocumentResources !== undefined) {
+      if (configuredMaximumDocumentResources !== undefined)
         throw new Error("--max-document-resources may be specified only once");
-      }
-      configuredMaximumDocumentResources = positiveCount(
+      configuredMaximumDocumentResources = boundedCount(
         args[index + 1],
         "--max-document-resources",
+        100,
+      );
+      index += 1;
+      continue;
+    }
+    if (argument === "--source-adapter-mode") {
+      if (configuredSourceAdapterMode !== undefined)
+        throw new Error("--source-adapter-mode may be specified only once");
+      configuredSourceAdapterMode = sourceAdapterMode(args[index + 1]);
+      index += 1;
+      continue;
+    }
+    if (argument === "--source-families") {
+      if (configuredSourceFamilies !== undefined)
+        throw new Error("--source-families may be specified only once");
+      configuredSourceFamilies = sourceFamilies(args[index + 1]);
+      index += 1;
+      continue;
+    }
+    if (argument === "--max-hiring-targets") {
+      if (configuredMaximumHiringTargets !== undefined)
+        throw new Error("--max-hiring-targets may be specified only once");
+      configuredMaximumHiringTargets = boundedCount(args[index + 1], "--max-hiring-targets", 100);
+      index += 1;
+      continue;
+    }
+    if (argument === "--max-hiring-boards-per-target") {
+      if (configuredMaximumHiringBoardsPerTarget !== undefined)
+        throw new Error("--max-hiring-boards-per-target may be specified only once");
+      configuredMaximumHiringBoardsPerTarget = boundedCount(
+        args[index + 1],
+        "--max-hiring-boards-per-target",
+        20,
+      );
+      index += 1;
+      continue;
+    }
+    if (argument === "--max-hiring-jobs-per-board") {
+      if (configuredMaximumHiringJobsPerBoard !== undefined)
+        throw new Error("--max-hiring-jobs-per-board may be specified only once");
+      configuredMaximumHiringJobsPerBoard = boundedCount(
+        args[index + 1],
+        "--max-hiring-jobs-per-board",
+        1_000,
       );
       index += 1;
       continue;
@@ -167,6 +240,27 @@ export function parseCliArguments(args: string[]): CliArguments {
   ) {
     throw new Error("--max-document-resources cannot exceed --max-structured-resources");
   }
+  if (
+    configuredSourceAdapterMode === "selected_sources" &&
+    configuredSourceFamilies === undefined
+  ) {
+    throw new Error("selected_sources requires --source-families hiring");
+  }
+  if (
+    configuredSourceFamilies !== undefined &&
+    configuredSourceAdapterMode !== "selected_sources"
+  ) {
+    throw new Error("--source-families requires --source-adapter-mode selected_sources");
+  }
+  if (
+    (configuredMaximumHiringTargets !== undefined ||
+      configuredMaximumHiringBoardsPerTarget !== undefined ||
+      configuredMaximumHiringJobsPerBoard !== undefined) &&
+    configuredSourceAdapterMode !== "selected_sources"
+  ) {
+    throw new Error("Hiring limits require --source-adapter-mode selected_sources");
+  }
+
   return {
     inputPath,
     ...(outputPath === undefined ? {} : { outputPath }),
@@ -185,5 +279,18 @@ export function parseCliArguments(args: string[]): CliArguments {
     ...(configuredMaximumDocumentResources === undefined
       ? {}
       : { maximumDocumentResources: configuredMaximumDocumentResources }),
+    ...(configuredSourceAdapterMode === undefined
+      ? {}
+      : { sourceAdapterMode: configuredSourceAdapterMode }),
+    ...(configuredSourceFamilies === undefined ? {} : { sourceFamilies: configuredSourceFamilies }),
+    ...(configuredMaximumHiringTargets === undefined
+      ? {}
+      : { maximumHiringTargets: configuredMaximumHiringTargets }),
+    ...(configuredMaximumHiringBoardsPerTarget === undefined
+      ? {}
+      : { maximumHiringBoardsPerTarget: configuredMaximumHiringBoardsPerTarget }),
+    ...(configuredMaximumHiringJobsPerBoard === undefined
+      ? {}
+      : { maximumHiringJobsPerBoard: configuredMaximumHiringJobsPerBoard }),
   };
 }

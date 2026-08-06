@@ -21,6 +21,7 @@
     "test:live:free": "vitest run tests/live/free-providers.test.ts",
     "test:live:extraction": "vitest run tests/live/extraction.test.ts",
     "test:live:structured-content": "vitest run tests/live/structured-content.test.ts",
+    "test:live:hiring": "vitest run tests/live/hiring-providers.live.test.ts --testTimeout=30000",
     "benchmark": "tsx src/benchmarks/index.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },

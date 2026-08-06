@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type {
   ProviderDoctorResultV1,
   ProviderHealthReportV1,
@@ -17,10 +18,54 @@ import {
   ProviderError,
 } from "../providers/index.js";
 import { ProviderHttpClient, ProviderHttpError, safeErrorMessage } from "../http/index.js";
+import {
+  AshbyPublicJobsAdapter,
+  deterministicJobBoardId,
+  GreenhousePublicJobsAdapter,
+  LeverPublicJobsAdapter,
+  parseSourceAdapterConfiguration,
+  SmartRecruitersPostingApiAdapter,
+  SourceAdapterRegistry,
+  WorkablePublicJobsAdapter,
+  type HiringProviderAdapter,
+  type HiringProviderIdV1,
+  type JobBoardSourceV1,
+} from "../source-adapters/index.js";
 
 export interface ProviderDoctorArguments {
   live: boolean;
   consumeCredit: boolean;
+  hiringTargetsPath?: string;
+}
+
+export interface HiringDoctorTarget {
+  providerId: HiringProviderIdV1;
+  boardSlug: string;
+  publicBoardUrl: string;
+  companyName: string;
+  companyDomain?: string | undefined;
+  providerRegion?: string | undefined;
+}
+
+const HiringDoctorTargetSchema = z
+  .object({
+    providerId: z.enum([
+      "greenhouse_public_jobs",
+      "ashby_public_jobs",
+      "lever_public_jobs",
+      "workable_public_jobs",
+      "smartrecruiters_posting_api",
+    ]),
+    boardSlug: z.string().min(1).max(200),
+    publicBoardUrl: z.url(),
+    companyName: z.string().min(1).max(500),
+    companyDomain: z.string().min(1).max(253).optional(),
+    providerRegion: z.string().min(1).max(100).optional(),
+  })
+  .strict();
+
+export function parseHiringDoctorTargets(value: unknown): HiringDoctorTarget[] {
+  return z.array(HiringDoctorTargetSchema).max(50).parse(value);
 }
 
 export interface ProviderDoctorDependencies {
@@ -28,16 +73,46 @@ export interface ProviderDoctorDependencies {
   now?: () => number;
   delay?: (milliseconds: number) => Promise<void>;
   nowIso?: () => string;
+  hiringTargets?: HiringDoctorTarget[];
 }
 
 export function parseProviderDoctorArguments(args: string[]): ProviderDoctorArguments {
-  const allowed = new Set(["--live", "--consume-credit"]);
-  const unknown = args.find((argument) => !allowed.has(argument));
-  if (unknown) throw new Error(`Unknown provider doctor option: ${unknown}`);
-  const live = args.includes("--live");
-  const consumeCredit = args.includes("--consume-credit");
+  let live = false;
+  let consumeCredit = false;
+  let hiringTargetsPath: string | undefined;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "--live") {
+      live = true;
+      continue;
+    }
+    if (argument === "--consume-credit") {
+      consumeCredit = true;
+      continue;
+    }
+    if (argument === "--hiring-targets") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        throw new Error("--hiring-targets requires a public target fixture file");
+      }
+      if (hiringTargetsPath !== undefined) {
+        throw new Error("--hiring-targets may be specified only once");
+      }
+      hiringTargetsPath = value;
+      index += 1;
+      continue;
+    }
+    throw new Error(`Unknown provider doctor option: ${argument ?? ""}`);
+  }
   if (consumeCredit && !live) throw new Error("--consume-credit requires --live");
-  return { live, consumeCredit };
+  if (hiringTargetsPath !== undefined && !live) {
+    throw new Error("--hiring-targets requires --live");
+  }
+  return {
+    live,
+    consumeCredit,
+    ...(hiringTargetsPath === undefined ? {} : { hiringTargetsPath }),
+  };
 }
 
 function fixes(state: ProviderHealthState, providerId: string): string[] {
@@ -164,6 +239,234 @@ function configurationResults(configuration: LiveProviderConfiguration): Provide
   ];
 }
 
+function sourceAdapterConfigurationResults(
+  environment: NodeJS.ProcessEnv,
+): ProviderDoctorResultV1[] {
+  const configuration = parseSourceAdapterConfiguration(environment);
+  const registry = new SourceAdapterRegistry();
+  return registry.listByFamily("hiring").map((capability) => {
+    const authMissing =
+      capability.authentication.required && configuration.smartRecruiters.apiKey === undefined;
+    const state: ProviderHealthState = authMissing ? "auth_missing" : "healthy";
+    return ProviderDoctorResultV1Schema.parse({
+      providerId: capability.adapterId,
+      configured: !authMissing,
+      available: !authMissing,
+      healthState: state,
+      checks: [
+        {
+          id: "registration",
+          passed: true,
+          safeMessage: `Adapter is registered in source-adapter registry ${capability.adapterVersion}.`,
+        },
+        {
+          id: "capability",
+          passed: capability.sourceFamily === "hiring",
+          safeMessage: `Access category is ${capability.accessCategory}; request and item limits are bounded.`,
+        },
+        {
+          id: "authentication",
+          passed: !authMissing,
+          safeMessage: authMissing
+            ? "Required authentication is not configured; public fallbacks remain available."
+            : capability.authentication.required
+              ? "Required authentication is configured without exposing its value."
+              : "No authentication is required.",
+        },
+      ],
+      liveProbePerformed: false,
+      paidRequestConsumed: false,
+      suggestedFixes: fixes(state, capability.adapterId),
+    });
+  });
+}
+
+function hiringAdapters(): Map<string, HiringProviderAdapter> {
+  const adapters: HiringProviderAdapter[] = [
+    new GreenhousePublicJobsAdapter(),
+    new AshbyPublicJobsAdapter(),
+    new LeverPublicJobsAdapter(),
+    new WorkablePublicJobsAdapter(),
+    new SmartRecruitersPostingApiAdapter(),
+  ];
+  return new Map(adapters.map((adapter) => [adapter.id, adapter]));
+}
+
+async function liveHiringChecks(input: {
+  environment: NodeJS.ProcessEnv;
+  targets: HiringDoctorTarget[] | undefined;
+  http: ProviderHttpClient;
+  now: () => number;
+}): Promise<ProviderDoctorResultV1[]> {
+  const configuration = parseSourceAdapterConfiguration(input.environment);
+  const targets = input.targets ?? [];
+  const adapters = hiringAdapters();
+  const registry = new SourceAdapterRegistry();
+  const results: ProviderDoctorResultV1[] = [];
+  for (const capability of registry.listByFamily("hiring")) {
+    const target = targets.find((candidate) => candidate.providerId === capability.adapterId);
+    if (
+      capability.adapterId === "jobposting_jsonld" ||
+      capability.adapterId === "generic_careers_page"
+    ) {
+      results.push(
+        ProviderDoctorResultV1Schema.parse({
+          providerId: capability.adapterId,
+          configured: true,
+          available: false,
+          healthState: "target_required",
+          checks: [
+            {
+              id: "target",
+              passed: false,
+              safeMessage:
+                "This fallback requires existing extracted or structured content and is covered by integration tests rather than an arbitrary network probe.",
+            },
+          ],
+          liveProbePerformed: false,
+          paidRequestConsumed: false,
+          suggestedFixes: [
+            "Run the end-to-end hiring integration proof with a public target fixture.",
+          ],
+        }),
+      );
+      continue;
+    }
+    if (
+      capability.adapterId === "smartrecruiters_posting_api" &&
+      configuration.smartRecruiters.apiKey === undefined
+    ) {
+      results.push(
+        ProviderDoctorResultV1Schema.parse({
+          providerId: capability.adapterId,
+          configured: false,
+          available: false,
+          healthState: "auth_missing",
+          checks: [
+            {
+              id: "authentication",
+              passed: false,
+              safeMessage:
+                "SmartRecruiters authentication is absent; no key value was printed and public fallbacks remain available.",
+            },
+          ],
+          liveProbePerformed: false,
+          paidRequestConsumed: false,
+          suggestedFixes: fixes("auth_missing", capability.adapterId),
+        }),
+      );
+      continue;
+    }
+    if (target === undefined) {
+      results.push(
+        ProviderDoctorResultV1Schema.parse({
+          providerId: capability.adapterId,
+          configured: true,
+          available: false,
+          healthState: "target_required",
+          checks: [
+            {
+              id: "target",
+              passed: false,
+              safeMessage:
+                "No public board target was supplied; Provider Doctor did not guess or probe an arbitrary company.",
+            },
+          ],
+          liveProbePerformed: false,
+          paidRequestConsumed: false,
+          suggestedFixes: ["Provide a reviewed public board identifier through --hiring-targets."],
+        }),
+      );
+      continue;
+    }
+    const adapter = adapters.get(capability.adapterId);
+    if (adapter === undefined) continue;
+    const started = input.now();
+    const targetId = `doctor_target_${capability.adapterId}`;
+    const boardUrl = target.publicBoardUrl;
+    const board: JobBoardSourceV1 = {
+      boardId: deterministicJobBoardId({
+        requestId: "provider_doctor",
+        targetId,
+        providerId: capability.adapterId,
+        publicBoardUrl: boardUrl,
+      }),
+      targetId,
+      providerId: target.providerId,
+      accessCategory: capability.accessCategory,
+      boardSlug: target.boardSlug,
+      ...(target.providerRegion === undefined ? {} : { providerRegion: target.providerRegion }),
+      publicBoardUrl: boardUrl,
+      companyNameHint: target.companyName,
+      ...(target.companyDomain === undefined ? {} : { companyDomainHint: target.companyDomain }),
+      relationshipConfidence: 1,
+      relationshipEvidence: [
+        {
+          type: "board_metadata_match",
+          description: "Operator-supplied public Provider Doctor target.",
+          confidence: 1,
+        },
+      ],
+      status: "validated",
+      limitations: [
+        "Provider Doctor validates only the supplied public target and never guesses company boards.",
+      ],
+    };
+    try {
+      const outcome = await adapter.retrieve({ board, configuration, client: input.http });
+      results.push(
+        ProviderDoctorResultV1Schema.parse({
+          providerId: capability.adapterId,
+          configured: true,
+          available: true,
+          reachable: true,
+          healthState: outcome.outcome === "partial" ? "degraded" : "healthy",
+          checks: [
+            {
+              id: "live_probe",
+              passed: true,
+              safeMessage: `Public target returned ${String(outcome.rawJobs.length)} normalized posting candidate(s).`,
+            },
+          ],
+          liveProbePerformed: true,
+          paidRequestConsumed: false,
+          latencyMs: Math.max(0, input.now() - started),
+          suggestedFixes: [],
+        }),
+      );
+    } catch (error) {
+      const state = stateForError(error);
+      results.push(
+        ProviderDoctorResultV1Schema.parse({
+          providerId: capability.adapterId,
+          configured: true,
+          available: false,
+          reachable: false,
+          healthState: state,
+          checks: [
+            {
+              id: "live_probe",
+              passed: false,
+              safeMessage: "The supplied public target did not return a valid provider response.",
+            },
+          ],
+          liveProbePerformed: true,
+          paidRequestConsumed: false,
+          latencyMs: Math.max(0, input.now() - started),
+          safeError: safeErrorMessage(
+            error,
+            [configuration.smartRecruiters.apiKey].filter((value): value is string =>
+              Boolean(value),
+            ),
+          ),
+          suggestedFixes: fixes(state, capability.adapterId),
+        }),
+      );
+    }
+  }
+  return results;
+}
+
 async function liveCheck(input: {
   providerId: string;
   configured: boolean;
@@ -276,7 +579,10 @@ export async function runProviderDoctor(input: {
   dependencies?: ProviderDoctorDependencies;
 }): Promise<ProviderHealthReportV1> {
   const configuration = parseLiveProviderConfiguration(input.environment, "fixture_only");
-  const configured = configurationResults(configuration);
+  const configured = [
+    ...configurationResults(configuration),
+    ...sourceAdapterConfigurationResults(input.environment),
+  ];
   const generatedAt = input.dependencies?.nowIso?.() ?? new Date().toISOString();
   if (!input.args.live) return report({ args: input.args, providers: configured, generatedAt });
 
@@ -473,6 +779,14 @@ export async function runProviderDoctor(input: {
       }),
     );
   }
+  providers.push(
+    ...(await liveHiringChecks({
+      environment: input.environment,
+      targets: input.dependencies?.hiringTargets,
+      http,
+      now,
+    })),
+  );
   return report({ args: input.args, providers, generatedAt });
 }
 

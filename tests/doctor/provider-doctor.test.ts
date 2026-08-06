@@ -44,7 +44,7 @@ describe("provider doctor V2", () => {
     expect(fetchImplementation).not.toHaveBeenCalled();
     expect(report.artifactKind).toBe("provider_health_report.v1");
     expect(report.mode).toBe("configuration_only");
-    expect(report.providers).toHaveLength(7);
+    expect(report.providers).toHaveLength(14);
     expect(report.paidRequestsConsumed).toBe(0);
     expect(providerDoctorSucceeded(report)).toBe(true);
     const output = formatProviderDoctorResults(report);
@@ -112,5 +112,6 @@ describe("provider doctor V2", () => {
     expect(report.paidRequestsConsumed).toBe(2);
     expect(providerDoctorSucceeded(report)).toBe(true);
     expect(JSON.stringify(report)).not.toContain("fake-brave-doctor-secret");
+    expect(JSON.stringify(report)).not.toContain("fake-tavily-doctor-secret");
   });
 });

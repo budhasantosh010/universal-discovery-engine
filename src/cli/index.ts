@@ -62,6 +62,15 @@ export async function main(args: string[]): Promise<number> {
         ...("contentParseTelemetryPath" in run
           ? { contentParseTelemetryPath: run.contentParseTelemetryPath }
           : {}),
+        sourceAdapterMode: run.sourceAdapterMode,
+        ...("sourceTargetPlanPath" in run
+          ? { sourceTargetPlanPath: run.sourceTargetPlanPath }
+          : {}),
+        ...("jobCollectionPath" in run ? { jobCollectionPath: run.jobCollectionPath } : {}),
+        ...("hiringSignalsPath" in run ? { hiringSignalsPath: run.hiringSignalsPath } : {}),
+        ...("sourceAdapterTelemetryPath" in run
+          ? { sourceAdapterTelemetryPath: run.sourceAdapterTelemetryPath }
+          : {}),
       }),
     );
     return ExitCode.success;

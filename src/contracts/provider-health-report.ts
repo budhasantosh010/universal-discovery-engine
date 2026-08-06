@@ -14,6 +14,8 @@ export const ProviderHealthStateSchema = z.enum([
   "timeout",
   "invalid_response",
   "manual_required",
+  "target_required",
+  "board_not_found",
   "unknown_failure",
 ]);
 export type ProviderHealthState = z.infer<typeof ProviderHealthStateSchema>;

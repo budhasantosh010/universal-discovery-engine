@@ -1,6 +1,7 @@
 import type { LiveProviderPolicy, ProviderRuntimeMode } from "../config/index.js";
 import type { ExtractionMode, StructuredContentMode } from "../extraction/index.js";
 import type { DiscoveryRunResult } from "../runner/index.js";
+import type { SourceAdapterMode } from "../source-adapters/config/source-adapter-config.js";
 
 export function formatDiscoverySummary(
   result: DiscoveryRunResult,
@@ -17,6 +18,11 @@ export function formatDiscoverySummary(
     structuredContentMode?: StructuredContentMode;
     structuredContentPath?: string;
     contentParseTelemetryPath?: string;
+    sourceAdapterMode?: SourceAdapterMode;
+    sourceTargetPlanPath?: string;
+    jobCollectionPath?: string;
+    hiringSignalsPath?: string;
+    sourceAdapterTelemetryPath?: string;
   } = {},
 ): string {
   const artifact = result.artifact;
@@ -27,6 +33,7 @@ export function formatDiscoverySummary(
     `provider policy: ${options.providerPolicy ?? "free_only"}`,
     `extraction mode: ${options.extractionMode ?? "none"}`,
     `structured content mode: ${options.structuredContentMode ?? "none"}`,
+    `source adapter mode: ${options.sourceAdapterMode ?? "none"}`,
     `domain packs: ${artifact.domainPackIds.join(", ")}`,
     `plans generated: ${String(artifact.summary.queriesPlanned)}`,
     `queries executed: ${String(artifact.summary.queriesExecuted)}`,
@@ -56,5 +63,17 @@ export function formatDiscoverySummary(
     ...(options.contentParseTelemetryPath === undefined
       ? []
       : [`content parse telemetry path: ${options.contentParseTelemetryPath}`]),
+    ...(options.sourceTargetPlanPath === undefined
+      ? []
+      : [`source target plan path: ${options.sourceTargetPlanPath}`]),
+    ...(options.jobCollectionPath === undefined
+      ? []
+      : [`job collection path: ${options.jobCollectionPath}`]),
+    ...(options.hiringSignalsPath === undefined
+      ? []
+      : [`hiring signals path: ${options.hiringSignalsPath}`]),
+    ...(options.sourceAdapterTelemetryPath === undefined
+      ? []
+      : [`source adapter telemetry path: ${options.sourceAdapterTelemetryPath}`]),
   ].join("\n");
 }

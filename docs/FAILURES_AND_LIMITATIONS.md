@@ -490,3 +490,71 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Moved deterministic ID verification after URL, reference, hash, section, table, link, asset, and telemetry validation.<br>
 **Status:** Resolved.<br>
 **One-line solution:** Validate specific security and contract invariants before aggregate deterministic identity.
+
+## C1-J source-adapter and hiring ledger
+
+### 43. Test fixtures used stale request and credibility vocabularies
+
+**What:** The first aggregate C1-J typecheck rejected new tests even though focused runtime behavior had passed.<br>
+**Where:** Source-target planning and artifact-validation fixtures.<br>
+**When:** Final Project A aggregate gate.<br>
+**Why:** The fixtures used `subject.kind` instead of the frozen `subject.type` field and invented a `secondary` credibility value outside `search_results.v2`.<br>
+**How:** Strict TypeScript reported incompatible request and search-result shapes.<br>
+**Tried:** Updated fixtures to the frozen request shape with an explicit description and used the existing `medium` credibility value.<br>
+**Status:** Resolved; strict TypeScript and the complete offline suite pass.<br>
+**One-line solution:** Build milestone tests from the frozen upstream contract vocabulary instead of introducing near-synonyms.
+
+### 44. Hiring artifact URL validation initially missed literal private IP ranges
+
+**What:** Persisted hiring artifacts rejected localhost names but initially allowed a literal private IP URL to reach later digest validation.<br>
+**Where:** C1-J cross-artifact validator.<br>
+**When:** Strict mutation tests.<br>
+**Why:** The existing hostname blocklist did not classify all literal IPv4 and IPv6 private ranges at the artifact boundary.<br>
+**How:** The private-URL mutation received a downstream identity error instead of the expected public-URL security code.<br>
+**Tried:** Added explicit literal-IP classification before deterministic artifact identity checks.<br>
+**Status:** Resolved; private IPv4/IPv6 artifact URLs are rejected specifically.<br>
+**One-line solution:** Revalidate literal IP ranges in persisted artifacts even when the network connector already enforces SSRF policy.
+
+### 45. Post-deduplication telemetry initially retained raw accepted counts
+
+**What:** Per-attempt accepted counts reflected provider-returned jobs while aggregate totals reflected normalized and deduplicated jobs.<br>
+**Where:** Hiring source-run telemetry reconciliation.<br>
+**When:** Focused runner proof.<br>
+**Why:** Attempt telemetry was emitted before final job ownership and duplicate removal were known.<br>
+**How:** Strict totals validation detected impossible accepted-job reconciliation.<br>
+**Tried:** Reconciled accepted counts to final primary board assignment and preserved duplicate and invalid removals as separate totals.<br>
+**Status:** Resolved; attempt and aggregate telemetry reconcile deterministically.<br>
+**One-line solution:** Finalize acceptance telemetry after normalization and deduplication, not at raw provider receipt.
+
+### 46. Same-file multi-edit batches restored stale C1-J test content
+
+**What:** Several batch replacements reported success but later same-file writes restored older fixture lines.<br>
+**Where:** C1-J tests and the Ashby adapter repair.<br>
+**When:** Strict gate and live-provider repair.<br>
+**Why:** Multiple operations targeted one original file snapshot rather than chaining fresh file state.<br>
+**How:** Re-read files still contained stale `subject.kind`, `secondary`, and null-unsafe expressions.<br>
+**Tried:** Reapplied one exact guarded edit per file region and reran strict checks immediately.<br>
+**Status:** Resolved.<br>
+**One-line solution:** Never rely on multi-operation same-file batches for ordered mutations.
+
+### 47. Current Greenhouse and Ashby public responses exposed bounded schema drift
+
+**What:** The first real provider proof rejected current public Greenhouse and Ashby responses.<br>
+**Where:** Provider response schemas only; normalized contracts were unchanged.<br>
+**When:** Env-gated live verification after the offline suite passed.<br>
+**Why:** Greenhouse may return `office.location = null`; Ashby now nests postal address fields and may return null public compensation summaries and optional strings.<br>
+**How:** Both adapters returned explicit schema-drift errors without persisting partial raw responses.<br>
+**Tried:** Added bounded nullable/nested public-field support, retained strict required IDs/titles/URLs, and reran mocked plus live tests.<br>
+**Status:** Resolved; Greenhouse and Ashby live proofs pass.<br>
+**One-line solution:** Tolerate documented public null/nesting variants while keeping required identity and URL fields strict.
+
+### 48. The default live-test timeout was too short for a valid Lever response
+
+**What:** Lever retrieval timed out at the test framework's five-second default despite the adapter's larger configured HTTP timeout.<br>
+**Where:** Env-gated provider live suite.<br>
+**When:** First all-provider live proof.<br>
+**Why:** The test timeout was shorter than the bounded network timeout and retry budget.<br>
+**How:** Lever was the only remaining failure after Workable succeeded and the other schema drift was identified.<br>
+**Tried:** Added a dedicated `test:live:hiring` command with a 30-second test timeout and reran the same reviewed public targets.<br>
+**Status:** Resolved; Greenhouse, Ashby, Lever, and Workable live proofs pass, while SmartRecruiters remains key-gated.<br>
+**One-line solution:** Keep test-framework timeouts above the adapter's bounded live-network budget.

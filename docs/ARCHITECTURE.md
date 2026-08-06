@@ -1,5 +1,13 @@
 # Architecture
 
+## C1-J source-adapter and hiring stage
+
+C1-J adds a companion source-family layer after search/frontier/extraction/structured parsing. The layer owns deterministic target planning, official careers discovery, board relationship validation, provider retrieval, job normalization/deduplication, hiring-signal analysis, and source-adapter telemetry. It reuses the existing Provider Router, SSRF-safe public fetch path, cancellation, retries, budgets, atomic artifact writer, and Provider Doctor; it does not create a parallel network client or modify frozen upstream contracts.
+
+The canonical outputs are `source_target_plan.v1`, `job_collection.v1`, `hiring_signals.v1`, and `source_adapter_run_telemetry.v1`. Project B must validate independent schema snapshots across the process/file bridge. Source adapters are off by default. SmartRecruiters is `authenticated_free` and optional; missing authentication is a non-fatal adapter state that permits JSON-LD and generic-page fallbacks.
+
+The hiring family is read-only. No candidate, application, private ATS, employee, recruiter, contact, login, browser-automation, monitoring, or historical-delta path exists in this milestone.
+
 ## Purpose
 
 The engine owns provider-independent discovery infrastructure, not buyer intelligence.

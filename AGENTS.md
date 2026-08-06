@@ -1,5 +1,11 @@
 # Universal Discovery Engine engineering rules
 
+## Active C1-J boundary
+
+C1-J.0/C1-J.1 adds an opt-in read-only `hiring` source family through four companion artifacts: `source_target_plan.v1`, `job_collection.v1`, `hiring_signals.v1`, and `source_adapter_run_telemetry.v1`. Greenhouse, Ashby, Lever, Workable, optional authenticated-free SmartRecruiters, existing JobPosting JSON-LD, and conservative generic careers-page sources are permitted. Candidate data, job applications, private ATS APIs, login/browser automation, contacts, outreach, historical hiring deltas, recursive expansion, and monitoring remain prohibited.
+
+All hiring content is `untrusted_public_content`. Never infer confirmed budget, confirmed expansion, vendor replacement, approved projects, or purchase intent from public jobs. SmartRecruiters secrets remain Project A-only and must never enter CLI arguments, exchange artifacts, telemetry, logs, doctor output, fingerprints, or Project B.
+
 Read before changing code:
 
 1. `docs/ARCHITECTURE.md`
