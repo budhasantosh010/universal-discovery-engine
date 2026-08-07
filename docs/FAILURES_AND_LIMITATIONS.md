@@ -647,6 +647,17 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Status:** Resolved; the required end-to-end live mission passed with 7 real threads, 3 signals, and zero paid/authenticated usage.<br>
 **One-line solution:** Pace unauthenticated Reddit requests and keep quick depth genuinely minimal instead of bursting redundant listing feeds.
 
+### 57. The final aggregate gate exposed one pre-existing formatter mismatch
+
+**What:** `pnpm format:check` rejected the existing structured document-safety test even though that file still matched the published branch HEAD.<br>
+**Where:** `tests/extraction/structured/document-safety.test.ts`.<br>
+**When:** Final C1-J.2 aggregate release gate after adding the XML parser dependency.<br>
+**Why:** The repository's current pinned Prettier 3.9.6 normalized one multiline timed Vitest case differently from the published file.<br>
+**How:** The gate stopped before lint/type/tests while `git diff` confirmed the file was initially unchanged from HEAD.<br>
+**Tried:** Applied only the repository formatter's mechanical rewrite to that single pre-existing test and reran the complete gate.<br>
+**Status:** Resolved; the full aggregate gate then passed.<br>
+**One-line solution:** Let the pinned repository formatter normalize the stale test layout rather than weakening the formatting gate.
+
 ### 57. Pre-C1-J.2 CLI regression still expected the community family to be rejected
 
 **What:** The final aggregate suite had one stale CLI assertion expecting `--source-families community` to throw.<br>
@@ -668,3 +679,14 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Removed repository-owned test residue before the release gate and reran the complete check.<br>
 **Status:** Resolved; the complete gate passes.<br>
 **One-line solution:** Purge repository-owned parser test residue before repository-wide formatting/release checks.
+
+### 59. Full-suite load pushed one legacy AnyDoc safety test past its five-second default
+
+**What:** The first final C1-J.2 aggregate gate timed out one pre-existing structured-document safety test while 546 other tests passed.<br>
+**Where:** `tests/extraction/structured/document-safety.test.ts`, malformed/resource-limit package classification.<br>
+**When:** Final Project A release gate under the complete 90-file Vitest suite.<br>
+**Why:** The case launches two real document-worker parses and exceeded Vitest's generic five-second per-test timeout only under full-suite process load.<br>
+**How:** The timeout left a worker-owned temp directory briefly locked; the exact case then passed alone in about 3.6 seconds.<br>
+**Tried:** Re-ran the exact case alone, confirmed production behavior, raised only that integration-style test timeout to 15 seconds, purged repo-owned parser residue, and reran the complete gate.<br>
+**Status:** Resolved; the complete gate passes with 547 tests and unchanged production document logic.<br>
+**One-line solution:** Give real worker integration tests a timeout that covers bounded full-suite process contention instead of changing production behavior.

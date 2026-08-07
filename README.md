@@ -97,7 +97,7 @@ pnpm install
 pnpm check
 ```
 
-Ordinary tests never make network requests. Node.js 24+ and pnpm 9.15.9 are required. Live Reddit proof is separately gated with `RUN_LIVE_REDDIT_TESTS=1 pnpm test:live:reddit`.
+Ordinary tests never make network requests. Node.js 24+ and pnpm 9.15.9 are required. The required live Reddit mission is separately gated with `RUN_LIVE_REDDIT_TESTS=1 pnpm test:live:reddit`; independent route diagnostics use `RUN_LIVE_REDDIT_TESTS=1 pnpm test:live:reddit:routes` so they do not burst the same public origin immediately before the mission.
 
 ## Reddit keyless community intelligence
 

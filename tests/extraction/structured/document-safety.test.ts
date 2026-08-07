@@ -84,25 +84,21 @@ describe("structured document safety classifications", () => {
     await expect(access(marker)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it(
-    "maps malformed and resource-limit document packages honestly",
-    async () => {
-      const malformed = await parseFixture(
-        "tests/fixtures/structured/malformed/empty--errors.docx",
-        "docx",
-      );
-      expect(malformed.response.success).toBe(false);
-      expect(["DOCUMENT_MALFORMED", "DOCUMENT_REQUIRED_PART_MISSING"]).toContain(
-        malformed.response.failureCode,
-      );
+  it("maps malformed and resource-limit document packages honestly", async () => {
+    const malformed = await parseFixture(
+      "tests/fixtures/structured/malformed/empty--errors.docx",
+      "docx",
+    );
+    expect(malformed.response.success).toBe(false);
+    expect(["DOCUMENT_MALFORMED", "DOCUMENT_REQUIRED_PART_MISSING"]).toContain(
+      malformed.response.failureCode,
+    );
 
-      const resourceLimited = await parseFixture(
-        "tests/fixtures/structured/abuse/deepxml--errors.docx",
-        "docx",
-      );
-      expect(resourceLimited.response.success).toBe(false);
-      expect(resourceLimited.response.failureCode).toBe("DOCUMENT_PARSER_RESOURCE_LIMIT");
-    },
-    15_000,
-  );
+    const resourceLimited = await parseFixture(
+      "tests/fixtures/structured/abuse/deepxml--errors.docx",
+      "docx",
+    );
+    expect(resourceLimited.response.success).toBe(false);
+    expect(resourceLimited.response.failureCode).toBe("DOCUMENT_PARSER_RESOURCE_LIMIT");
+  }, 15_000);
 });
