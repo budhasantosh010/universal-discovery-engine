@@ -39,7 +39,7 @@ describe("source-adapter configuration and registry", () => {
     expect(() =>
       parseSourceAdapterConfiguration({
         DISCOVERY_SOURCE_ADAPTER_MODE: "selected_sources",
-        DISCOVERY_SOURCE_FAMILIES: "community",
+        DISCOVERY_SOURCE_FAMILIES: "github",
       }),
     ).toThrowError(SourceAdapterConfigurationError);
     expect(() => selectedConfiguration({ DISCOVERY_HIRING_MAX_JOBS_PER_BOARD: "1001" })).toThrow(
@@ -58,7 +58,7 @@ describe("source-adapter configuration and registry", () => {
 
   it("registers every hiring adapter and keeps SmartRecruiters authenticated-free", () => {
     const registry = new SourceAdapterRegistry();
-    expect(SOURCE_ADAPTER_REGISTRY_VERSION).toMatch(/^c1-j1/u);
+    expect(SOURCE_ADAPTER_REGISTRY_VERSION).toMatch(/^c1-j2/u);
     expect(registry.listByFamily("hiring")).toHaveLength(7);
     expect(registry.get("greenhouse_public_jobs")?.accessCategory).toBe("keyless_free");
     expect(registry.get("smartrecruiters_posting_api")?.accessCategory).toBe("authenticated_free");

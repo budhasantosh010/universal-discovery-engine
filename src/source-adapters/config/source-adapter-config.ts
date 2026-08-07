@@ -3,8 +3,10 @@ import { z } from "zod";
 
 export const SourceAdapterModeSchema = z.enum(["none", "selected_sources"]);
 export type SourceAdapterMode = z.infer<typeof SourceAdapterModeSchema>;
-export const ExecutableSourceFamilySchema = z.enum(["hiring"]);
+export const ExecutableSourceFamilySchema = z.enum(["hiring", "community"]);
 export type ExecutableSourceFamily = z.infer<typeof ExecutableSourceFamilySchema>;
+export const RedditDepthSchema = z.enum(["quick", "default", "deep"]);
+export type RedditDepth = z.infer<typeof RedditDepthSchema>;
 
 export interface SourceAdapterConfiguration {
   mode: SourceAdapterMode;
@@ -25,6 +27,35 @@ export interface SourceAdapterConfiguration {
     allowAuthenticatedFree: boolean;
     minimumTargetConfidence: number;
     minimumBoardRelationshipConfidence: number;
+  };
+  reddit: {
+    enabled: boolean;
+    depth: RedditDepth;
+    maximumQueries: number;
+    maximumDiscoveredSubreddits: number;
+    maximumSelectedSubreddits: number;
+    maximumThreads: number;
+    maximumThreadsDrilledQuick: number;
+    maximumThreadsDrilledDefault: number;
+    maximumThreadsDrilledDeep: number;
+    maximumCommentsPerThread: number;
+    maximumTotalComments: number;
+    rssTimeoutMs: number;
+    listingTimeoutMs: number;
+    commentTimeoutMs: number;
+    enrichBudgetMs: number;
+    maximumConcurrency: number;
+    maximumDomainConcurrency: number;
+    maximumRssResponseBytes: number;
+    maximumHtmlResponseBytes: number;
+    arcticEnabled: boolean;
+    arcticTimeoutMs: number;
+    arcticBatchSize: number;
+    arcticMaximumBatches: number;
+    arcticPaceMs: number;
+    arcticCacheMaximum: number;
+    relevanceFloor: number;
+    contentSafetyFilter: boolean;
   };
   smartRecruiters: {
     apiKey?: string;
@@ -95,6 +126,30 @@ function ratio(
     );
   }
   return parsed;
+}
+
+function redditRatio(
+  environment: Readonly<Record<string, string | undefined>>,
+  key: string,
+  fallback: number,
+): number {
+  const parsed = Number(value(environment, key) ?? String(fallback));
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+    throw new SourceAdapterConfigurationError(
+      "REDDIT_RELEVANCE_FLOOR_INVALID",
+      `${key} must be a number from 0 to 1.`,
+    );
+  }
+  return parsed;
+}
+
+function redditDepth(raw: string | undefined): RedditDepth {
+  const parsed = RedditDepthSchema.safeParse(raw ?? "default");
+  if (parsed.success) return parsed.data;
+  throw new SourceAdapterConfigurationError(
+    "REDDIT_DEPTH_INVALID",
+    "DISCOVERY_REDDIT_DEPTH must be quick, default, or deep.",
+  );
 }
 
 function modeValue(raw: string): SourceAdapterMode {
@@ -240,6 +295,72 @@ export function parseSourceAdapterConfiguration(
       "Total description limit cannot be below the per-job description limit.",
     );
   }
+  const redditMaximumConcurrency = integer({
+    environment,
+    key: "DISCOVERY_REDDIT_MAX_CONCURRENCY",
+    fallback: 4,
+    minimum: 1,
+    maximum: 10,
+    code: "REDDIT_CONCURRENCY_INVALID",
+  });
+  const redditMaximumDomainConcurrency = integer({
+    environment,
+    key: "DISCOVERY_REDDIT_MAX_DOMAIN_CONCURRENCY",
+    fallback: 2,
+    minimum: 1,
+    maximum: 10,
+    code: "REDDIT_CONCURRENCY_INVALID",
+  });
+  if (redditMaximumDomainConcurrency > redditMaximumConcurrency) {
+    throw new SourceAdapterConfigurationError(
+      "REDDIT_CONCURRENCY_INVALID",
+      "Reddit domain concurrency cannot exceed global Reddit concurrency.",
+    );
+  }
+  const redditMaximumDiscoveredSubreddits = integer({
+    environment,
+    key: "DISCOVERY_REDDIT_MAX_DISCOVERED_SUBREDDITS",
+    fallback: 8,
+    minimum: 1,
+    maximum: 50,
+    code: "REDDIT_SUBREDDIT_LIMIT_REACHED",
+  });
+  const redditMaximumSelectedSubreddits = integer({
+    environment,
+    key: "DISCOVERY_REDDIT_MAX_SELECTED_SUBREDDITS",
+    fallback: 5,
+    minimum: 1,
+    maximum: 20,
+    code: "REDDIT_SUBREDDIT_LIMIT_REACHED",
+  });
+  if (redditMaximumSelectedSubreddits > redditMaximumDiscoveredSubreddits) {
+    throw new SourceAdapterConfigurationError(
+      "REDDIT_SUBREDDIT_LIMIT_REACHED",
+      "Selected subreddit budget cannot exceed discovered subreddit budget.",
+    );
+  }
+  const redditMaximumCommentsPerThread = integer({
+    environment,
+    key: "DISCOVERY_REDDIT_MAX_COMMENTS_PER_THREAD",
+    fallback: 10,
+    minimum: 1,
+    maximum: 25,
+    code: "REDDIT_COMMENT_LIMIT_INVALID",
+  });
+  const redditMaximumTotalComments = integer({
+    environment,
+    key: "DISCOVERY_REDDIT_MAX_TOTAL_COMMENTS",
+    fallback: 80,
+    minimum: 1,
+    maximum: 150,
+    code: "REDDIT_COMMENT_LIMIT_INVALID",
+  });
+  if (redditMaximumCommentsPerThread > redditMaximumTotalComments) {
+    throw new SourceAdapterConfigurationError(
+      "REDDIT_COMMENT_LIMIT_INVALID",
+      "Per-thread Reddit comment limit cannot exceed total comment limit.",
+    );
+  }
   const smartRecruitersApiKey = value(environment, "DISCOVERY_SMARTRECRUITERS_API_KEY");
 
   return {
@@ -295,6 +416,151 @@ export function parseSourceAdapterConfiguration(
         0.6,
       ),
     },
+    reddit: {
+      enabled: booleanValue(environment, "DISCOVERY_REDDIT_ENABLED", true),
+      depth: redditDepth(value(environment, "DISCOVERY_REDDIT_DEPTH")),
+      maximumQueries: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_MAX_QUERIES",
+        fallback: 4,
+        minimum: 1,
+        maximum: 8,
+        code: "REDDIT_QUERY_LIMIT_REACHED",
+      }),
+      maximumDiscoveredSubreddits: redditMaximumDiscoveredSubreddits,
+      maximumSelectedSubreddits: redditMaximumSelectedSubreddits,
+      maximumThreads: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_MAX_THREADS",
+        fallback: 50,
+        minimum: 1,
+        maximum: 200,
+        code: "REDDIT_THREAD_LIMIT_INVALID",
+      }),
+      maximumThreadsDrilledQuick: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_MAX_THREADS_DRILLED_QUICK",
+        fallback: 3,
+        minimum: 1,
+        maximum: 20,
+        code: "REDDIT_THREAD_LIMIT_INVALID",
+      }),
+      maximumThreadsDrilledDefault: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_MAX_THREADS_DRILLED_DEFAULT",
+        fallback: 5,
+        minimum: 1,
+        maximum: 20,
+        code: "REDDIT_THREAD_LIMIT_INVALID",
+      }),
+      maximumThreadsDrilledDeep: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_MAX_THREADS_DRILLED_DEEP",
+        fallback: 8,
+        minimum: 1,
+        maximum: 20,
+        code: "REDDIT_THREAD_LIMIT_INVALID",
+      }),
+      maximumCommentsPerThread: redditMaximumCommentsPerThread,
+      maximumTotalComments: redditMaximumTotalComments,
+      rssTimeoutMs: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_RSS_TIMEOUT_MS",
+        fallback: 15_000,
+        minimum: 1_000,
+        maximum: 60_000,
+        code: "REDDIT_TIMEOUT_INVALID",
+      }),
+      listingTimeoutMs: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_LISTING_TIMEOUT_MS",
+        fallback: 15_000,
+        minimum: 1_000,
+        maximum: 60_000,
+        code: "REDDIT_TIMEOUT_INVALID",
+      }),
+      commentTimeoutMs: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_COMMENT_TIMEOUT_MS",
+        fallback: 12_000,
+        minimum: 1_000,
+        maximum: 60_000,
+        code: "REDDIT_TIMEOUT_INVALID",
+      }),
+      enrichBudgetMs: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_ENRICH_BUDGET_MS",
+        fallback: 45_000,
+        minimum: 1_000,
+        maximum: 180_000,
+        code: "REDDIT_TIMEOUT_INVALID",
+      }),
+      maximumConcurrency: redditMaximumConcurrency,
+      maximumDomainConcurrency: redditMaximumDomainConcurrency,
+      maximumRssResponseBytes: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_MAX_RSS_RESPONSE_BYTES",
+        fallback: 2_097_152,
+        minimum: 1_024,
+        maximum: 10_485_760,
+        code: "REDDIT_RESPONSE_LIMIT_INVALID",
+      }),
+      maximumHtmlResponseBytes: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_MAX_HTML_RESPONSE_BYTES",
+        fallback: 4_194_304,
+        minimum: 1_024,
+        maximum: 20_971_520,
+        code: "REDDIT_RESPONSE_LIMIT_INVALID",
+      }),
+      arcticEnabled: booleanValue(environment, "DISCOVERY_REDDIT_ARCTIC_ENABLED", true),
+      arcticTimeoutMs: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_ARCTIC_TIMEOUT_MS",
+        fallback: 15_000,
+        minimum: 1_000,
+        maximum: 60_000,
+        code: "REDDIT_ARCTIC_LIMIT_INVALID",
+      }),
+      arcticBatchSize: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_ARCTIC_BATCH_SIZE",
+        fallback: 50,
+        minimum: 1,
+        maximum: 50,
+        code: "REDDIT_ARCTIC_LIMIT_INVALID",
+      }),
+      arcticMaximumBatches: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_ARCTIC_MAX_BATCHES",
+        fallback: 3,
+        minimum: 1,
+        maximum: 3,
+        code: "REDDIT_ARCTIC_LIMIT_INVALID",
+      }),
+      arcticPaceMs: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_ARCTIC_PACE_MS",
+        fallback: 400,
+        minimum: 400,
+        maximum: 5_000,
+        code: "REDDIT_ARCTIC_LIMIT_INVALID",
+      }),
+      arcticCacheMaximum: integer({
+        environment,
+        key: "DISCOVERY_REDDIT_ARCTIC_CACHE_MAX",
+        fallback: 4_096,
+        minimum: 1,
+        maximum: 4_096,
+        code: "REDDIT_ARCTIC_LIMIT_INVALID",
+      }),
+      relevanceFloor: redditRatio(environment, "DISCOVERY_REDDIT_RELEVANCE_FLOOR", 0.2),
+      contentSafetyFilter: booleanValue(
+        environment,
+        "DISCOVERY_REDDIT_CONTENT_SAFETY_FILTER",
+        true,
+      ),
+    },
     smartRecruiters: {
       ...(smartRecruitersApiKey === undefined ? {} : { apiKey: smartRecruitersApiKey }),
     },
@@ -310,6 +576,7 @@ export function publicSourceAdapterConfigurationFingerprint(
         mode: configuration.mode,
         sourceFamilies: configuration.sourceFamilies,
         hiring: configuration.hiring,
+        reddit: configuration.reddit,
         smartRecruitersConfigured: configuration.smartRecruiters.apiKey !== undefined,
       }),
     )

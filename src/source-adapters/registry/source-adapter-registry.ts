@@ -3,7 +3,7 @@ import {
   type SourceAdapterCapabilityV1,
 } from "../contracts/universal.js";
 
-export const SOURCE_ADAPTER_REGISTRY_VERSION = "c1-j1.1";
+export const SOURCE_ADAPTER_REGISTRY_VERSION = "c1-j2.0";
 
 const capabilities: SourceAdapterCapabilityV1[] = [
   {
@@ -143,6 +143,80 @@ const capabilities: SourceAdapterCapabilityV1[] = [
     doctorChecks: ["registration", "two_signal_rule", "schema_validator", "request_limits"],
     limitations: [
       "Generic parsing is conservative and may omit dates, compensation, departments, or remote status.",
+    ],
+  },
+  {
+    adapterId: "reddit_rss_search",
+    adapterVersion: "1.0.0",
+    sourceFamily: "community",
+    accessCategory: "keyless_free",
+    sourceZones: ["community", "general_web"],
+    searchMethods: ["public_atom_search", "public_subreddit_atom"],
+    supportsTemporalFilter: true,
+    supportsPagination: false,
+    supportsDetailEnrichment: false,
+    supportsEngagement: false,
+    authentication: { required: false, configurationKeys: [] },
+    limits: { maximumRequestsPerTarget: 8, maximumPagesPerTarget: 8, maximumItemsPerTarget: 200 },
+    riskLevel: "low",
+    doctorChecks: ["registration", "xml_parser", "host_allowlist", "request_limits"],
+    limitations: ["RSS carries no reliable Reddit score; missing engagement remains unknown."],
+  },
+  {
+    adapterId: "reddit_shreddit_listing",
+    adapterVersion: "1.0.0",
+    sourceFamily: "community",
+    accessCategory: "keyless_free",
+    sourceZones: ["community"],
+    searchMethods: ["server_rendered_listing_partial"],
+    supportsTemporalFilter: true,
+    supportsPagination: false,
+    supportsDetailEnrichment: true,
+    supportsEngagement: true,
+    authentication: { required: false, configurationKeys: [] },
+    limits: { maximumRequestsPerTarget: 3, maximumPagesPerTarget: 3, maximumItemsPerTarget: 200 },
+    riskLevel: "medium",
+    doctorChecks: ["registration", "html_parser", "challenge_detector", "shreddit_post_schema"],
+    limitations: [
+      "Undocumented server-rendered markup can drift or return a challenge page; challenges are never bypassed.",
+    ],
+  },
+  {
+    adapterId: "reddit_shreddit_comments",
+    adapterVersion: "1.0.0",
+    sourceFamily: "community",
+    accessCategory: "keyless_free",
+    sourceZones: ["community"],
+    searchMethods: ["server_rendered_comment_partial"],
+    supportsTemporalFilter: false,
+    supportsPagination: false,
+    supportsDetailEnrichment: true,
+    supportsEngagement: true,
+    authentication: { required: false, configurationKeys: [] },
+    limits: { maximumRequestsPerTarget: 1, maximumPagesPerTarget: 1, maximumItemsPerTarget: 25 },
+    riskLevel: "medium",
+    doctorChecks: ["registration", "html_parser", "challenge_detector", "shreddit_comment_schema"],
+    limitations: [
+      "Only bounded public top comments are read; login, posting, voting, and full-thread expansion are excluded.",
+    ],
+  },
+  {
+    adapterId: "reddit_arctic_score_backfill",
+    adapterVersion: "1.0.0",
+    sourceFamily: "community",
+    accessCategory: "keyless_free",
+    sourceZones: ["community"],
+    searchMethods: ["third_party_public_archive_backfill"],
+    supportsTemporalFilter: false,
+    supportsPagination: false,
+    supportsDetailEnrichment: true,
+    supportsEngagement: true,
+    authentication: { required: false, configurationKeys: [] },
+    limits: { maximumRequestsPerTarget: 3, maximumPagesPerTarget: 3, maximumItemsPerTarget: 150 },
+    riskLevel: "medium",
+    doctorChecks: ["registration", "archive_schema", "pace_policy", "cache_bound"],
+    limitations: [
+      "Archive engagement is a point-in-time snapshot, may be stale, and never overrides live Reddit engagement.",
     ],
   },
 ];

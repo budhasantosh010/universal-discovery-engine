@@ -1,10 +1,10 @@
 # Universal Discovery Engine
 
-## Current milestone: C1-J.0 + C1-J.1 public hiring intelligence
+## Current milestone: C1-J.2 Reddit keyless community intelligence
 
-The engine now has an opt-in, read-only `hiring` source family. It deterministically plans public company targets, discovers and validates official careers/ATS relationships, retrieves current public postings from Greenhouse, Ashby, Lever, Workable, optional authenticated-free SmartRecruiters, existing JobPosting JSON-LD, and conservative generic careers pages, then emits `source_target_plan.v1`, `job_collection.v1`, `hiring_signals.v1`, and `source_adapter_run_telemetry.v1` companion artifacts.
+The engine now has two opt-in, read-only source families: `hiring` from C1-J.0/C1-J.1 and `community` from C1-J.2. Hiring retains the published Greenhouse/Ashby/Lever/Workable/optional SmartRecruiters/JSON-LD/generic-careers flow. Community adds bounded public Reddit RSS discovery, Shreddit listing/comment enrichment when available, Arctic Shift score backfill, deterministic relevance/drill rules, thread/comment manifests, community context, cautious signals, and zero-paid-use telemetry.
 
-Source adapters remain disabled by default, all prior C1-I.5 behavior is preserved, and no candidate, application-submission, private ATS, contact, outreach, browser-automation, historical-monitoring, budget, or purchase-intent capability is added.
+Source adapters remain disabled by default. C1-J.2 uses no Reddit OAuth, login, cookies, private-community access, paid Reddit API, account mutation, browser automation, or challenge bypass. All Reddit text is treated as untrusted public content, and community signals do not establish budget, buyer identity, authority, purchase intent, representativeness, or market size.
 
 Provider-independent discovery infrastructure that compiles `discovery_request.v1`, plans searches, routes replaceable providers, normalizes and deduplicates results, reports coverage honestly, and writes validated `search_results.v2` artifacts.
 
@@ -44,6 +44,15 @@ Extraction mode
 Structured content mode
 - none
 - selected_resources
+
+Source-adapter mode
+- none
+- selected_sources
+
+Source families when selected
+- hiring
+- community
+- hiring,community
 ```
 
 Defaults remain deterministic and network-free:
@@ -53,6 +62,8 @@ DISCOVERY_PROVIDER_MODE=fixture_only
 DISCOVERY_LIVE_PROVIDER_POLICY=free_only
 DISCOVERY_EXTRACTION_MODE=none
 DISCOVERY_STRUCTURED_CONTENT_MODE=none
+DISCOVERY_SOURCE_ADAPTER_MODE=none
+DISCOVERY_SOURCE_FAMILIES=
 ```
 
 `free_only` hard-blocks Tavily and Brave before execution. `balanced` runs the complete free ladder first and permits paid fallback only after deterministic coverage failure. `paid_deep` permits immediate bounded paid execution. Extraction is independent. Structured parsing is separately opt-in and requires selected public-page extraction.
@@ -86,7 +97,25 @@ pnpm install
 pnpm check
 ```
 
-Ordinary tests never make network requests. Node.js 24+ and pnpm 9.15.9 are required.
+Ordinary tests never make network requests. Node.js 24+ and pnpm 9.15.9 are required. Live Reddit proof is separately gated with `RUN_LIVE_REDDIT_TESTS=1 pnpm test:live:reddit`.
+
+## Reddit keyless community intelligence
+
+```bash
+pnpm discover examples/video-editing-live.json \
+  --provider-mode live_search \
+  --provider-policy free_only \
+  --source-adapter-mode selected_sources \
+  --source-families community \
+  --reddit-depth quick \
+  --reddit-max-queries 2 \
+  --reddit-max-subreddits 4 \
+  --reddit-max-threads 25 \
+  --reddit-max-thread-drill 3 \
+  --output outputs/live/community.search-results.v2.json
+```
+
+Community output includes a deterministic source plan, thread manifest/context, individual thread artifacts, comment-collection manifest/context, individual selected comment collections, deterministic community signals, and community telemetry. See `docs/C1_J2_REDDIT_KEYLESS_COMMUNITY_INTELLIGENCE.md`.
 
 ## Search-only commands
 

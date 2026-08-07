@@ -580,3 +580,91 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Preserved the free-search failure honestly, then allowed explicit public ATS URLs already present in the mission text to seed a cautious target hypothesis; the board still must pass normal public relationship validation before jobs are accepted.<br>
 **Status:** Resolved without bypassing ATS validation or treating the mission hint as evidence.<br>
 **One-line solution:** Treat mission-supplied public ATS URLs as unverified targeting hints while keeping public board validation mandatory.
+
+### 51. Initial C1-J.2 focused tests exposed strict optional-shape and export collisions
+
+**What:** The first Reddit typecheck failed on exact-optional properties, duplicate exported schema names, and two non-null assertions.<br>
+**Where:** New C1-J.2 comment, merge, runner, signal, config, and barrel modules.<br>
+**When:** First strict TypeScript/lint pass after the core Reddit runner was assembled.<br>
+**Why:** Frozen universal types and strict compiler settings require omitted optional properties rather than explicit `undefined`, while the new community schemas initially reused names already exported by hiring/config modules.<br>
+**How:** `tsc --noEmit` and zero-warning ESLint rejected the new shapes before any release test ran.<br>
+**Tried:** Centralized community-specific schema names, omitted undefined fields structurally, removed unsafe assertions, and retained strict compiler/lint settings.<br>
+**Status:** Resolved; strict TypeScript and lint pass.<br>
+**One-line solution:** Keep community companions namespace-safe and construct exact-optional objects without explicit undefined values.
+
+### 52. Unknown-date Reddit threads could retain an upstream confidence of one
+
+**What:** A controlled temporal test found that a thread with no usable timestamp could still carry `dateConfidence=1` from an upstream candidate fixture.<br>
+**Where:** Reddit merge and local temporal filtering.<br>
+**When:** Expanded relevance/temporal proof.<br>
+**Why:** The local temporal filter preserved the incoming date-confidence value when `createdAt` was missing or unparsable.<br>
+**How:** The exact-boundary test correctly retained unknown-date evidence but showed unjustifiably high date certainty.<br>
+**Tried:** Downgraded unknown/unparseable dates locally before ranking while preserving the evidence with an explicit limitation.<br>
+**Status:** Resolved and covered by regression tests.<br>
+**One-line solution:** Unknown dates may remain usable evidence, but their date confidence must be explicitly reduced before ranking.
+
+### 53. Live Shreddit routes returned challenge pages while RSS and Arctic remained usable
+
+**What:** Real public Shreddit listing/comment probes returned challenge/interstitial outcomes while Reddit RSS and Arctic Shift remained usable.<br>
+**Where:** Env-gated C1-J.2 live Reddit proof.<br>
+**When:** First live route verification.<br>
+**Why:** Reddit may challenge unauthenticated server-rendered partial endpoints based on current network/rate conditions.<br>
+**How:** The live proof classified `challenge_detected` without attempting cookies, login, browser automation, or bypass.<br>
+**Tried:** Preserved challenge classification as a degraded optional lane and continued keyless RSS/archive evidence.<br>
+**Status:** Expected live limitation; no bypass implemented.<br>
+**One-line solution:** Treat Shreddit challenge as a truthful degraded lane and continue only with independent public keyless routes.
+
+### 54. Running a route probe immediately before the full live mission poisoned the second proof
+
+**What:** The first live-test ordering made a four-route diagnostic probe immediately precede the end-to-end mission, after which Reddit rate/challenge state caused all discovery routes in the second test to fail.<br>
+**Where:** `tests/live/reddit-keyless.live.test.ts`.<br>
+**When:** First combined live suite.<br>
+**Why:** Two separate network-heavy proofs hit the same public Reddit origin back-to-back even though both were individually bounded.<br>
+**How:** The diagnostic probe had already proven RSS success, but the following mission exited with `REDDIT_ALL_KEYLESS_ROUTES_FAILED`.<br>
+**Tried:** Separately gated the route diagnostic so the end-to-end mission receives a fresh bounded run; the mission then passed with real threads and zero paid/authenticated use.<br>
+**Status:** Resolved in the live-test harness.<br>
+**One-line solution:** Do not stack independent live Reddit probes back-to-back; isolate diagnostics from the required end-to-end proof.
+
+### 55. Independent route diagnostics can be rate-limited after a successful end-to-end mission
+
+**What:** A diagnostic route probe run immediately after the successful mission saw RSS `rate_limited` and Shreddit `challenge_detected`.<br>
+**Where:** Separate C1-J.2 live route diagnostic.<br>
+**When:** Final live verification sequence.<br>
+**Why:** Public Reddit anti-abuse/rate behavior is external and can change between consecutive requests.<br>
+**How:** The mission had already succeeded with seven real threads; the later diagnostic correctly reported degradation rather than fabricated success.<br>
+**Tried:** Changed the diagnostic assertion to require recognized bounded outcomes/no bypass, while the separate end-to-end mission remains the required successful-discovery proof.<br>
+**Status:** Accepted live limitation with truthful telemetry.<br>
+**One-line solution:** Use the fresh end-to-end run to prove successful discovery and use subsequent diagnostics only to verify safe classification/degradation.
+
+### 56. Quick-depth Reddit runs were still too bursty for a public unauthenticated origin
+
+**What:** Even with one-domain concurrency, quick depth could queue several dedicated RSS/listing requests back-to-back, increasing the chance of an otherwise healthy public RSS lane being challenged after a preceding probe.<br>
+**Where:** Community Reddit HTTP client and quick-depth targeted RSS scheduling.<br>
+**When:** Final real C1-J.2 reliability proof.<br>
+**Why:** Concurrency one serialized requests but did not pace them, and quick depth still scheduled dedicated top/hot/new RSS feeds despite its small drill budget.<br>
+**How:** The first combined live proof showed RSS success, then the next mission could lose every discovery lane to current anti-abuse state.<br>
+**Tried:** Added a 750 ms per-run minimum interval between Reddit-origin requests and removed redundant dedicated listing-RSS fanout at quick depth while retaining global RSS, targeted subreddit RSS, Shreddit score enrichment, comments, and Arctic fallback.<br>
+**Status:** Resolved; the required end-to-end live mission passed with 7 real threads, 3 signals, and zero paid/authenticated usage.<br>
+**One-line solution:** Pace unauthenticated Reddit requests and keep quick depth genuinely minimal instead of bursting redundant listing feeds.
+
+### 57. Pre-C1-J.2 CLI regression still expected the community family to be rejected
+
+**What:** The final aggregate suite had one stale CLI assertion expecting `--source-families community` to throw.<br>
+**Where:** `tests/cli/cli-source-adapters.test.ts`.<br>
+**When:** Final Project A release gate.<br>
+**Why:** The assertion encoded the C1-J.1 hiring-only boundary and was not updated when C1-J.2 intentionally opened the community family.<br>
+**How:** All new community tests passed, but the old regression failed because parsing correctly accepted `community`.<br>
+**Tried:** Replaced the stale rejection assertion with a positive parse assertion while preserving invalid-mode and missing-family checks.<br>
+**Status:** Resolved; the full aggregate suite passes.<br>
+**One-line solution:** Update boundary regressions when a milestone intentionally authorizes a previously forbidden source family.
+
+### 58. AnyDoc test residue made Prettier inspect already-deleted temporary files
+
+**What:** A release format check failed on stale `outputs/.anydoc-test-*` and document-safety temporary directories whose files had already been removed.<br>
+**Where:** Repository-local test-output directories created by structured-document tests.<br>
+**When:** Final Project A release gate after the full test suite.<br>
+**Why:** Test cleanup left transient directory entries long enough for repository-wide Prettier discovery to encounter missing files.<br>
+**How:** Prettier reported `ENOENT` for temporary parser inputs even though production files were formatted.<br>
+**Tried:** Removed repository-owned test residue before the release gate and reran the complete check.<br>
+**Status:** Resolved; the complete gate passes.<br>
+**One-line solution:** Purge repository-owned parser test residue before repository-wide formatting/release checks.

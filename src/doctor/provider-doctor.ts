@@ -20,12 +20,21 @@ import {
 import { ProviderHttpClient, ProviderHttpError, safeErrorMessage } from "../http/index.js";
 import {
   AshbyPublicJobsAdapter,
+  buildRedditRssUrl,
+  CommunityQueryV1Schema,
+  createCommunityHttpClients,
+  fetchArcticBackfill,
+  fetchRedditRss,
+  fetchShredditComments,
+  fetchShredditListing,
   deterministicJobBoardId,
   GreenhousePublicJobsAdapter,
   LeverPublicJobsAdapter,
   parseSourceAdapterConfiguration,
+  redditPostRef,
   SmartRecruitersPostingApiAdapter,
   SourceAdapterRegistry,
+  SubredditTargetV1Schema,
   WorkablePublicJobsAdapter,
   type HiringProviderAdapter,
   type HiringProviderIdV1,
@@ -36,6 +45,7 @@ export interface ProviderDoctorArguments {
   live: boolean;
   consumeCredit: boolean;
   hiringTargetsPath?: string;
+  redditThreadUrl?: string;
 }
 
 export interface HiringDoctorTarget {
@@ -80,6 +90,7 @@ export function parseProviderDoctorArguments(args: string[]): ProviderDoctorArgu
   let live = false;
   let consumeCredit = false;
   let hiringTargetsPath: string | undefined;
+  let redditThreadUrl: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
     if (argument === "--live") {
@@ -102,16 +113,32 @@ export function parseProviderDoctorArguments(args: string[]): ProviderDoctorArgu
       index += 1;
       continue;
     }
+    if (argument === "--reddit-thread") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--"))
+        throw new Error("--reddit-thread requires one reviewed public Reddit thread URL");
+      if (redditThreadUrl !== undefined)
+        throw new Error("--reddit-thread may be specified only once");
+      if (redditPostRef(value) === undefined)
+        throw new Error("--reddit-thread requires a public Reddit /comments/<post-id>/ URL");
+      redditThreadUrl = value;
+      index += 1;
+      continue;
+    }
     throw new Error(`Unknown provider doctor option: ${argument ?? ""}`);
   }
   if (consumeCredit && !live) throw new Error("--consume-credit requires --live");
   if (hiringTargetsPath !== undefined && !live) {
     throw new Error("--hiring-targets requires --live");
   }
+  if (redditThreadUrl !== undefined && !live) {
+    throw new Error("--reddit-thread requires --live");
+  }
   return {
     live,
     consumeCredit,
     ...(hiringTargetsPath === undefined ? {} : { hiringTargetsPath }),
+    ...(redditThreadUrl === undefined ? {} : { redditThreadUrl }),
   };
 }
 
@@ -244,41 +271,64 @@ function sourceAdapterConfigurationResults(
 ): ProviderDoctorResultV1[] {
   const configuration = parseSourceAdapterConfiguration(environment);
   const registry = new SourceAdapterRegistry();
-  return registry.listByFamily("hiring").map((capability) => {
-    const authMissing =
-      capability.authentication.required && configuration.smartRecruiters.apiKey === undefined;
-    const state: ProviderHealthState = authMissing ? "auth_missing" : "healthy";
-    return ProviderDoctorResultV1Schema.parse({
-      providerId: capability.adapterId,
-      configured: !authMissing,
-      available: !authMissing,
-      healthState: state,
-      checks: [
-        {
-          id: "registration",
-          passed: true,
-          safeMessage: `Adapter is registered in source-adapter registry ${capability.adapterVersion}.`,
-        },
-        {
-          id: "capability",
-          passed: capability.sourceFamily === "hiring",
-          safeMessage: `Access category is ${capability.accessCategory}; request and item limits are bounded.`,
-        },
-        {
-          id: "authentication",
-          passed: !authMissing,
-          safeMessage: authMissing
-            ? "Required authentication is not configured; public fallbacks remain available."
-            : capability.authentication.required
-              ? "Required authentication is configured without exposing its value."
-              : "No authentication is required.",
-        },
-      ],
-      liveProbePerformed: false,
-      paidRequestConsumed: false,
-      suggestedFixes: fixes(state, capability.adapterId),
-    });
-  });
+  return [...registry.listByFamily("hiring"), ...registry.listByFamily("community")].map(
+    (capability) => {
+      const authMissing =
+        capability.authentication.required && configuration.smartRecruiters.apiKey === undefined;
+      const redditDisabled =
+        capability.sourceFamily === "community" && !configuration.reddit.enabled;
+      const arcticDisabled =
+        capability.adapterId === "reddit_arctic_score_backfill" &&
+        !configuration.reddit.arcticEnabled;
+      const configured = !authMissing && !redditDisabled && !arcticDisabled;
+      const state: ProviderHealthState = authMissing
+        ? "auth_missing"
+        : configured
+          ? "healthy"
+          : "unconfigured";
+      return ProviderDoctorResultV1Schema.parse({
+        providerId: capability.adapterId,
+        configured,
+        available: configured,
+        healthState: state,
+        checks: [
+          {
+            id: "registration",
+            passed: true,
+            safeMessage: `Adapter is registered in source-adapter registry ${capability.adapterVersion}.`,
+          },
+          {
+            id: "capability",
+            passed: ["hiring", "community"].includes(capability.sourceFamily),
+            safeMessage: `Access category is ${capability.accessCategory}; request and item limits are bounded.`,
+          },
+          {
+            id: "authentication",
+            passed: !authMissing,
+            safeMessage: authMissing
+              ? "Required authentication is not configured; public fallbacks remain available."
+              : capability.authentication.required
+                ? "Required authentication is configured without exposing its value."
+                : "No authentication is required.",
+          },
+          ...(capability.sourceFamily === "community"
+            ? [
+                {
+                  id: "reddit_policy",
+                  passed: configured,
+                  safeMessage: configured
+                    ? `Reddit ${configuration.reddit.depth} depth and bounded keyless budgets are valid; no Reddit login or OAuth is configured.`
+                    : "The Reddit route is disabled by configuration.",
+                },
+              ]
+            : []),
+        ],
+        liveProbePerformed: false,
+        paidRequestConsumed: false,
+        suggestedFixes: fixes(state, capability.adapterId),
+      });
+    },
+  );
 }
 
 function hiringAdapters(): Map<string, HiringProviderAdapter> {
@@ -464,6 +514,221 @@ async function liveHiringChecks(input: {
       );
     }
   }
+  return results;
+}
+
+function communityDoctorState(outcome: string): ProviderHealthState {
+  if (outcome === "success" || outcome === "zero_results") return "healthy";
+  if (outcome === "partial") return "degraded";
+  if (outcome === "rate_limited") return "rate_limited";
+  if (outcome === "challenge_detected") return "challenge_detected";
+  if (outcome === "schema_drift") return "schema_drift";
+  if (outcome === "budget_exhausted") return "degraded";
+  return "network_blocked";
+}
+
+function communityDoctorResult(input: {
+  providerId: string;
+  outcome: string;
+  attempted: boolean;
+  durationMs: number;
+  safeFailureCode?: string;
+  safeFailureMessage?: string;
+}): ProviderDoctorResultV1 {
+  const state = input.attempted ? communityDoctorState(input.outcome) : "target_required";
+  return ProviderDoctorResultV1Schema.parse({
+    providerId: input.providerId,
+    configured: true,
+    available: state === "healthy" || state === "degraded",
+    ...(input.attempted ? { reachable: state !== "network_blocked" } : {}),
+    healthState: state,
+    checks: [
+      {
+        id: input.attempted ? "live_probe" : "target",
+        passed: state === "healthy" || state === "degraded",
+        safeMessage:
+          input.safeFailureMessage ??
+          (input.attempted
+            ? `Bounded keyless Reddit probe completed with ${input.outcome}.`
+            : "A reviewed safe Reddit thread is required before this route is probed."),
+      },
+    ],
+    liveProbePerformed: input.attempted,
+    paidRequestConsumed: false,
+    ...(input.attempted ? { latencyMs: input.durationMs } : {}),
+    ...(input.safeFailureCode === undefined ? {} : { safeError: input.safeFailureCode }),
+    suggestedFixes:
+      state === "target_required"
+        ? ["Supply a reviewed public Reddit /comments/<post-id>/ URL through --reddit-thread."]
+        : fixes(state, input.providerId),
+  });
+}
+
+async function liveCommunityChecks(input: {
+  environment: NodeJS.ProcessEnv;
+  redditThreadUrl?: string;
+  fetchImplementation?: typeof fetch;
+  nowIso: () => string;
+}): Promise<ProviderDoctorResultV1[]> {
+  const configuration = parseSourceAdapterConfiguration(input.environment);
+  if (!configuration.reddit.enabled) {
+    return new SourceAdapterRegistry().listByFamily("community").map((capability) =>
+      configuredResult({
+        providerId: capability.adapterId,
+        configured: false,
+        safeMessage: "Reddit community intelligence is disabled by configuration.",
+      }),
+    );
+  }
+  const clients = createCommunityHttpClients(
+    configuration,
+    input.environment,
+    input.fetchImplementation ?? fetch,
+  );
+  const observedAt = input.nowIso();
+  const query = CommunityQueryV1Schema.parse({
+    queryId: "doctor_reddit_query",
+    query: "TypeScript",
+    intent: "general_discussion",
+    sourceConcepts: ["TypeScript"],
+    primaryEntity: "TypeScript",
+    importance: 1,
+    selected: true,
+    selectionReasons: ["Fixed safe Provider Doctor topic."],
+    limitations: [],
+  });
+  const target = SubredditTargetV1Schema.parse({
+    targetId: "doctor_subreddit_typescript",
+    subreddit: "typescript",
+    type: "explicit",
+    source: "user_input",
+    confidence: 1,
+    dedicated: false,
+    selectionReasons: ["Fixed safe technical Provider Doctor target."],
+    limitations: [],
+  });
+  const rssUrl = buildRedditRssUrl({ query, target, timeframe: "week" });
+  const rss = await fetchRedditRss({
+    clients,
+    configuration,
+    query,
+    target,
+    url: rssUrl,
+    observedAt,
+  });
+  const listing = await fetchShredditListing({
+    clients,
+    configuration,
+    query,
+    target,
+    sort: "top",
+    timeframe: "week",
+    observedAt,
+  });
+  const results = [
+    communityDoctorResult({
+      providerId: "reddit_rss_search",
+      outcome: rss.attempt.outcome,
+      attempted: true,
+      durationMs: rss.attempt.durationMs,
+      ...(rss.attempt.safeFailureCode === undefined
+        ? {}
+        : { safeFailureCode: rss.attempt.safeFailureCode }),
+      ...(rss.attempt.safeFailureMessage === undefined
+        ? {}
+        : { safeFailureMessage: rss.attempt.safeFailureMessage }),
+    }),
+    communityDoctorResult({
+      providerId: "reddit_shreddit_listing",
+      outcome: listing.attempt.outcome,
+      attempted: true,
+      durationMs: listing.attempt.durationMs,
+      ...(listing.attempt.safeFailureCode === undefined
+        ? {}
+        : { safeFailureCode: listing.attempt.safeFailureCode }),
+      ...(listing.attempt.safeFailureMessage === undefined
+        ? {}
+        : { safeFailureMessage: listing.attempt.safeFailureMessage }),
+    }),
+  ];
+  if (input.redditThreadUrl === undefined) {
+    results.push(
+      communityDoctorResult({
+        providerId: "reddit_shreddit_comments",
+        outcome: "target_required",
+        attempted: false,
+        durationMs: 0,
+      }),
+      communityDoctorResult({
+        providerId: "reddit_arctic_score_backfill",
+        outcome: "target_required",
+        attempted: false,
+        durationMs: 0,
+      }),
+    );
+    return results;
+  }
+  const comments = await fetchShredditComments({
+    threadUrl: input.redditThreadUrl,
+    clients,
+    configuration,
+    maximumComments: 1,
+    observedAt,
+  });
+  results.push(
+    communityDoctorResult({
+      providerId: "reddit_shreddit_comments",
+      outcome: comments.attempt.outcome,
+      attempted: true,
+      durationMs: comments.attempt.durationMs,
+      ...(comments.attempt.safeFailureCode === undefined
+        ? {}
+        : { safeFailureCode: comments.attempt.safeFailureCode }),
+      ...(comments.attempt.safeFailureMessage === undefined
+        ? {}
+        : { safeFailureMessage: comments.attempt.safeFailureMessage }),
+    }),
+  );
+  const ref = redditPostRef(input.redditThreadUrl);
+  if (ref === undefined || !configuration.reddit.arcticEnabled) {
+    results.push(
+      configuredResult({
+        providerId: "reddit_arctic_score_backfill",
+        configured: false,
+        safeMessage:
+          "Arctic Shift backfill is disabled or no controlled Reddit post ID was available.",
+      }),
+    );
+    return results;
+  }
+  const arctic = await fetchArcticBackfill({
+    postIds: [ref.postId],
+    clients,
+    configuration,
+    observedAt,
+  });
+  const attempt = arctic.attempts[0];
+  results.push(
+    attempt === undefined
+      ? communityDoctorResult({
+          providerId: "reddit_arctic_score_backfill",
+          outcome: "zero_results",
+          attempted: true,
+          durationMs: 0,
+        })
+      : communityDoctorResult({
+          providerId: "reddit_arctic_score_backfill",
+          outcome: attempt.outcome,
+          attempted: true,
+          durationMs: attempt.durationMs,
+          ...(attempt.safeFailureCode === undefined
+            ? {}
+            : { safeFailureCode: attempt.safeFailureCode }),
+          ...(attempt.safeFailureMessage === undefined
+            ? {}
+            : { safeFailureMessage: attempt.safeFailureMessage }),
+        }),
+  );
   return results;
 }
 
@@ -785,6 +1050,18 @@ export async function runProviderDoctor(input: {
       targets: input.dependencies?.hiringTargets,
       http,
       now,
+    })),
+  );
+  providers.push(
+    ...(await liveCommunityChecks({
+      environment: input.environment,
+      ...(input.args.redditThreadUrl === undefined
+        ? {}
+        : { redditThreadUrl: input.args.redditThreadUrl }),
+      ...(input.dependencies?.fetchImplementation === undefined
+        ? {}
+        : { fetchImplementation: input.dependencies.fetchImplementation }),
+      nowIso: input.dependencies?.nowIso ?? (() => new Date().toISOString()),
     })),
   );
   return report({ args: input.args, providers, generatedAt });

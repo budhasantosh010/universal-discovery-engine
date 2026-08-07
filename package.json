@@ -22,11 +22,14 @@
     "test:live:extraction": "vitest run tests/live/extraction.test.ts",
     "test:live:structured-content": "vitest run tests/live/structured-content.test.ts",
     "test:live:hiring": "vitest run tests/live/hiring-providers.live.test.ts --testTimeout=30000",
+    "test:live:reddit": "vitest run tests/live/reddit-keyless.live.test.ts -t \"runs a bounded free-only mission\" --testTimeout=60000",
+    "test:live:reddit:routes": "set RUN_LIVE_REDDIT_ROUTE_PROBES=1&& vitest run tests/live/reddit-keyless.live.test.ts -t \"probes RSS, Shreddit listing, optional comments and Arctic\" --testTimeout=60000",
     "benchmark": "tsx src/benchmarks/index.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {
     "@firecrawl/anydoc": "0.1.6",
+    "fast-xml-parser": "5.2.5",
     "node-html-parser": "9.0.0",
     "zod": "4.4.3"
   },

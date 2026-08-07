@@ -24,10 +24,41 @@ function jsonResponse(body: string): Response {
   return new Response(body, { headers: { "content-type": "application/json" } });
 }
 
+function redditResponse(url: string): Response | undefined {
+  if (url.includes("reddit.com/r/typescript/search.rss")) {
+    return new Response(
+      '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title>TypeScript discussion</title><link href="https://www.reddit.com/r/typescript/comments/abc123/example/"/><updated>2026-08-03T00:00:00Z</updated><category term="r/typescript"/></entry></feed>',
+      { headers: { "content-type": "application/atom+xml" } },
+    );
+  }
+  if (url.includes("reddit.com/svc/shreddit/community-more-posts/top/")) {
+    return new Response(
+      '<shreddit-post score="10" comment-count="2" post-title="TypeScript discussion" permalink="/r/typescript/comments/abc123/example/" subreddit-name="typescript"></shreddit-post>',
+      { headers: { "content-type": "text/html" } },
+    );
+  }
+  if (url.includes("reddit.com/svc/shreddit/comments/r/typescript/t3_abc123")) {
+    return new Response(
+      '<div total-comments="1"></div><shreddit-comment thingid="t1_c1" author="safe-user" score="2"><div id="t1_c1-post-rtjson-content"><p>TypeScript discussion</p></div></shreddit-comment>',
+      { headers: { "content-type": "text/html" } },
+    );
+  }
+  if (url.includes("arctic-shift.photon-reddit.com/api/posts/ids")) {
+    return jsonResponse('{"data":[{"id":"abc123","score":10,"num_comments":2}]}');
+  }
+  return undefined;
+}
+
 describe("provider doctor V2", () => {
   it("rejects unknown options and credit consumption without live mode", () => {
     expect(() => parseProviderDoctorArguments(["--unknown"])).toThrow();
     expect(() => parseProviderDoctorArguments(["--consume-credit"])).toThrow();
+    expect(() =>
+      parseProviderDoctorArguments([
+        "--reddit-thread",
+        "https://www.reddit.com/r/typescript/comments/abc123/example/",
+      ]),
+    ).toThrow(/requires --live/u);
     expect(parseProviderDoctorArguments(["--live", "--consume-credit"])).toEqual({
       live: true,
       consumeCredit: true,
@@ -44,7 +75,7 @@ describe("provider doctor V2", () => {
     expect(fetchImplementation).not.toHaveBeenCalled();
     expect(report.artifactKind).toBe("provider_health_report.v1");
     expect(report.mode).toBe("configuration_only");
-    expect(report.providers).toHaveLength(14);
+    expect(report.providers).toHaveLength(18);
     expect(report.paidRequestsConsumed).toBe(0);
     expect(providerDoctorSucceeded(report)).toBe(true);
     const output = formatProviderDoctorResults(report);
@@ -57,7 +88,9 @@ describe("provider doctor V2", () => {
       const url = fetchInputUrl(input);
       if (url.includes("hn.algolia.com")) return Promise.resolve(jsonResponse('{"hits":[]}'));
       if (url.includes("maxitem")) return Promise.resolve(jsonResponse("123456"));
-      return Promise.reject(new Error("unexpected request"));
+      const reddit = redditResponse(url);
+      if (reddit !== undefined) return Promise.resolve(reddit);
+      return Promise.reject(new Error(`unexpected request ${url}`));
     });
     const report = await runProviderDoctor({
       args: parseProviderDoctorArguments(["--live"]),
@@ -69,7 +102,7 @@ describe("provider doctor V2", () => {
         nowIso: () => "2026-08-03T00:00:00.000Z",
       },
     });
-    expect(fetchImplementation).toHaveBeenCalledTimes(2);
+    expect(fetchImplementation).toHaveBeenCalledTimes(4);
     expect(report.mode).toBe("free_live_probe");
     expect(report.paidRequestsConsumed).toBe(0);
     expect(
@@ -81,11 +114,46 @@ describe("provider doctor V2", () => {
     expect(providerDoctorSucceeded(report)).toBe(true);
   });
 
+  it("probes Reddit comments and Arctic only when one reviewed safe thread is supplied", async () => {
+    const fetchImplementation = vi.fn<typeof fetch>().mockImplementation((input) => {
+      const url = fetchInputUrl(input);
+      if (url.includes("hn.algolia.com")) return Promise.resolve(jsonResponse('{"hits":[]}'));
+      if (url.includes("maxitem")) return Promise.resolve(jsonResponse("123456"));
+      const reddit = redditResponse(url);
+      if (reddit !== undefined) return Promise.resolve(reddit);
+      return Promise.reject(new Error(`unexpected request ${url}`));
+    });
+    const report = await runProviderDoctor({
+      args: parseProviderDoctorArguments([
+        "--live",
+        "--reddit-thread",
+        "https://www.reddit.com/r/typescript/comments/abc123/example/",
+      ]),
+      environment: environment(),
+      dependencies: {
+        fetchImplementation,
+        delay: () => Promise.resolve(),
+        now: () => 100,
+        nowIso: () => "2026-08-03T00:00:00.000Z",
+      },
+    });
+    expect(fetchImplementation).toHaveBeenCalledTimes(6);
+    expect(report.paidRequestsConsumed).toBe(0);
+    expect(
+      report.providers.find((provider) => provider.providerId === "reddit_shreddit_comments"),
+    ).toMatchObject({ healthState: "healthy", liveProbePerformed: true });
+    expect(
+      report.providers.find((provider) => provider.providerId === "reddit_arctic_score_backfill"),
+    ).toMatchObject({ healthState: "healthy", liveProbePerformed: true });
+  });
+
   it("performs one bounded Tavily and Brave request only with explicit consent", async () => {
     const fetchImplementation = vi.fn<typeof fetch>().mockImplementation((input) => {
       const url = fetchInputUrl(input);
       if (url.includes("hn.algolia.com")) return Promise.resolve(jsonResponse('{"hits":[]}'));
       if (url.includes("maxitem")) return Promise.resolve(jsonResponse("123456"));
+      const reddit = redditResponse(url);
+      if (reddit !== undefined) return Promise.resolve(reddit);
       if (url.includes("api.tavily.com/search")) {
         return Promise.resolve(
           jsonResponse('{"query":"video","results":[],"usage":{"credits":1}}'),
@@ -107,7 +175,7 @@ describe("provider doctor V2", () => {
         nowIso: () => "2026-08-03T00:00:00.000Z",
       },
     });
-    expect(fetchImplementation).toHaveBeenCalledTimes(4);
+    expect(fetchImplementation).toHaveBeenCalledTimes(6);
     expect(report.mode).toBe("paid_live_probe");
     expect(report.paidRequestsConsumed).toBe(2);
     expect(providerDoctorSucceeded(report)).toBe(true);

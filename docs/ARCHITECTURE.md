@@ -1,5 +1,11 @@
 # Architecture
 
+## C1-J.2 community source-adapter stage
+
+C1-J.2 extends the existing source-adapter layer with an independently selectable `community` family. The Reddit runner performs deterministic mission query planning, bounded subreddit targeting, global/targeted Atom RSS retrieval, optional Shreddit listing enrichment, score-only broad-listing enrichment for RSS-discovered threads, paced Arctic Shift score/comment-count backfill, exact local temporal filtering, relevance-first ranking, bounded 3/5/8 thread drill, Shreddit comment parsing when available, deterministic community signals, and community-specific telemetry.
+
+Frozen `thread.v1` and `comment_collection.v1` remain unchanged. Collection-level provenance, query/subreddit context, engagement source/staleness, comment permalinks, manifests, and signal evidence are carried in new companion artifacts. All public Reddit text is `untrusted_public_content`; challenge/rate/schema failure is classified and degraded without bypass. The community family has no authenticated or paid Reddit route.
+
 ## C1-J source-adapter and hiring stage
 
 C1-J adds a companion source-family layer after search/frontier/extraction/structured parsing. The layer owns deterministic target planning, official careers discovery, board relationship validation, provider retrieval, job normalization/deduplication, hiring-signal analysis, and source-adapter telemetry. It reuses the existing Provider Router, SSRF-safe public fetch path, cancellation, retries, budgets, atomic artifact writer, and Provider Doctor; it does not create a parallel network client or modify frozen upstream contracts.

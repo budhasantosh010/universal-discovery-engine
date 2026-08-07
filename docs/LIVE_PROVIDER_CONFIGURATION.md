@@ -11,6 +11,20 @@ DISCOVERY_LIVE_PROVIDER_POLICY=free_only
 
 Normal tests and CLI runs perform no network calls unless `live_search` is explicitly selected.
 
+## C1-J.2 Reddit keyless community mode
+
+Reddit community retrieval is controlled by the existing source-adapter switch, not by a separate provider mode:
+
+```text
+DISCOVERY_SOURCE_ADAPTER_MODE=selected_sources
+DISCOVERY_SOURCE_FAMILIES=community
+DISCOVERY_REDDIT_DEPTH=quick|default|deep
+```
+
+The family uses public RSS/Atom, server-rendered Shreddit listing/comment partials when available, and bounded Arctic Shift score backfill. It uses zero Reddit OAuth tokens, zero login/cookie state, zero paid Reddit requests, and never bypasses challenge pages. Challenge, rate-limit, timeout, schema-drift, and network failures are recorded as safe route outcomes; usable evidence from another keyless route remains valid.
+
+See `.env.example` for the complete bounded Reddit configuration and `docs/C1_J2_REDDIT_KEYLESS_COMMUNITY_INTELLIGENCE.md` for contracts and scope.
+
 ## Provider policy
 
 ```text

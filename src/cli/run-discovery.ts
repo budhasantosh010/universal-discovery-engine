@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   parseLiveProviderConfiguration,
   publicConfigurationFingerprint,
@@ -41,9 +41,12 @@ import {
 } from "../runner/index.js";
 import {
   parseSourceAdapterConfiguration,
+  runSelectedCommunitySourceAdapters,
   runSelectedHiringSourceAdapters,
+  type CommunitySourceRunnerDependencies,
   type ExecutableSourceFamily,
   type HiringSourceRunnerDependencies,
+  type RedditDepth,
   type SourceAdapterMode,
 } from "../source-adapters/index.js";
 import { sha256Hex } from "../extraction/contracts/artifact-identity.js";
@@ -113,6 +116,38 @@ export function sourceAdapterTelemetryOutputPath(outputPath: string): string {
   return companionOutputPath(outputPath, "source-adapter-run-telemetry.v1.json");
 }
 
+export function communitySourcePlanOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "community-source-plan.v1.json");
+}
+
+export function threadManifestOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "thread-manifest.v1.json");
+}
+
+export function communityThreadContextOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "community-thread-context.v1.json");
+}
+
+export function commentCollectionManifestOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "comment-collection-manifest.v1.json");
+}
+
+export function communityCommentContextOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "community-comment-context.v1.json");
+}
+
+export function communitySignalsOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "community-signals.v1.json");
+}
+
+export function communitySourceTelemetryOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "community-source-run-telemetry.v1.json");
+}
+
+export function communityOutputDirectory(outputPath: string): string {
+  return join(dirname(resolve(outputPath)), "community");
+}
+
 function liveRequest(input: unknown, policy: LiveProviderPolicy): DiscoveryRequestV1 {
   const request = DiscoveryRequestV1Schema.parse(input);
   return DiscoveryRequestV1Schema.parse({
@@ -138,7 +173,13 @@ export interface RunDiscoveryFromFileOptions {
   maximumHiringTargets?: number;
   maximumHiringBoardsPerTarget?: number;
   maximumHiringJobsPerBoard?: number;
+  redditDepth?: RedditDepth;
+  maximumRedditQueries?: number;
+  maximumRedditSubreddits?: number;
+  maximumRedditThreads?: number;
+  maximumRedditThreadDrill?: number;
   sourceAdapterDependencies?: HiringSourceRunnerDependencies;
+  communitySourceAdapterDependencies?: CommunitySourceRunnerDependencies;
   environment?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
 }
@@ -197,8 +238,35 @@ export async function runDiscoveryFromFile(
     options.maximumStructuredResources,
     options.maximumDocumentResources,
   );
+  const sourceEnvironment: NodeJS.ProcessEnv = {
+    ...environment,
+    ...(options.redditDepth === undefined ? {} : { DISCOVERY_REDDIT_DEPTH: options.redditDepth }),
+    ...(options.maximumRedditQueries === undefined
+      ? {}
+      : { DISCOVERY_REDDIT_MAX_QUERIES: String(options.maximumRedditQueries) }),
+    ...(options.maximumRedditSubreddits === undefined
+      ? {}
+      : {
+          DISCOVERY_REDDIT_MAX_DISCOVERED_SUBREDDITS: String(options.maximumRedditSubreddits),
+          DISCOVERY_REDDIT_MAX_SELECTED_SUBREDDITS: String(options.maximumRedditSubreddits),
+        }),
+    ...(options.maximumRedditThreads === undefined
+      ? {}
+      : { DISCOVERY_REDDIT_MAX_THREADS: String(options.maximumRedditThreads) }),
+    ...(options.maximumRedditThreadDrill === undefined
+      ? {}
+      : options.redditDepth === "quick"
+        ? { DISCOVERY_REDDIT_MAX_THREADS_DRILLED_QUICK: String(options.maximumRedditThreadDrill) }
+        : options.redditDepth === "deep"
+          ? { DISCOVERY_REDDIT_MAX_THREADS_DRILLED_DEEP: String(options.maximumRedditThreadDrill) }
+          : {
+              DISCOVERY_REDDIT_MAX_THREADS_DRILLED_DEFAULT: String(
+                options.maximumRedditThreadDrill,
+              ),
+            }),
+  };
   const sourceConfiguration = parseSourceAdapterConfiguration(
-    environment,
+    sourceEnvironment,
     options.sourceAdapterMode,
     options.sourceFamilies,
     options.maximumHiringTargets,
@@ -390,7 +458,7 @@ export async function runDiscoveryFromFile(
     };
   }
 
-  let sourceAdapterArtifacts:
+  let hiringSourceAdapterArtifacts:
     | {
         sourceAdapterMode: "selected_sources";
         sourceTargetPlanPath: string;
@@ -401,7 +469,10 @@ export async function runDiscoveryFromFile(
       }
     | undefined;
 
-  if (sourceConfiguration.mode === "selected_sources") {
+  if (
+    sourceConfiguration.mode === "selected_sources" &&
+    sourceConfiguration.sourceFamilies.includes("hiring")
+  ) {
     const sourceAdapters = await runSelectedHiringSourceAdapters({
       request,
       searchResults: result.artifact,
@@ -425,13 +496,87 @@ export async function runDiscoveryFromFile(
     await writeJsonAtomically(jobCollectionPath, sourceAdapters.jobCollection);
     await writeJsonAtomically(hiringSignalsPath, sourceAdapters.hiringSignals);
     await writeJsonAtomically(sourceAdapterTelemetryPath, sourceAdapters.telemetry);
-    sourceAdapterArtifacts = {
+    hiringSourceAdapterArtifacts = {
       sourceAdapterMode: "selected_sources",
       sourceTargetPlanPath,
       jobCollectionPath,
       hiringSignalsPath,
       sourceAdapterTelemetryPath,
       sourceAdapters,
+    };
+  }
+
+  let communitySourceAdapterArtifacts:
+    | {
+        communitySourcePlanPath: string;
+        threadManifestPath: string;
+        communityThreadContextPath: string;
+        commentCollectionManifestPath: string;
+        communityCommentContextPath: string;
+        communitySignalsPath: string;
+        communitySourceTelemetryPath: string;
+        communityDirectory: string;
+        communitySourceAdapters: Awaited<ReturnType<typeof runSelectedCommunitySourceAdapters>>;
+      }
+    | undefined;
+
+  if (
+    sourceConfiguration.mode === "selected_sources" &&
+    sourceConfiguration.sourceFamilies.includes("community")
+  ) {
+    const communitySourceAdapters = await runSelectedCommunitySourceAdapters({
+      request,
+      searchResults: result.artifact,
+      sourceConfiguration,
+      ...(options.communitySourceAdapterDependencies === undefined
+        ? {}
+        : { dependencies: options.communitySourceAdapterDependencies }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    const communitySourcePlanPath = communitySourcePlanOutputPath(resolvedOutput);
+    const threadManifestPath = threadManifestOutputPath(resolvedOutput);
+    const communityThreadContextPath = communityThreadContextOutputPath(resolvedOutput);
+    const commentCollectionManifestPath = commentCollectionManifestOutputPath(resolvedOutput);
+    const communityCommentContextPath = communityCommentContextOutputPath(resolvedOutput);
+    const communitySignalsPath = communitySignalsOutputPath(resolvedOutput);
+    const communitySourceTelemetryPath = communitySourceTelemetryOutputPath(resolvedOutput);
+    const communityDirectory = communityOutputDirectory(resolvedOutput);
+    await writeJsonAtomically(communitySourcePlanPath, communitySourceAdapters.plan);
+    await writeJsonAtomically(threadManifestPath, communitySourceAdapters.threadManifest);
+    await writeJsonAtomically(communityThreadContextPath, communitySourceAdapters.threadContext);
+    await writeJsonAtomically(
+      commentCollectionManifestPath,
+      communitySourceAdapters.commentManifest,
+    );
+    await writeJsonAtomically(communityCommentContextPath, communitySourceAdapters.commentContext);
+    await writeJsonAtomically(communitySignalsPath, communitySourceAdapters.signals);
+    await writeJsonAtomically(communitySourceTelemetryPath, communitySourceAdapters.telemetry);
+    for (const thread of communitySourceAdapters.threads) {
+      await writeJsonAtomically(
+        join(communityDirectory, "threads", `${thread.artifactId}.thread.v1.json`),
+        thread,
+      );
+    }
+    for (const collection of communitySourceAdapters.commentCollections) {
+      await writeJsonAtomically(
+        join(
+          communityDirectory,
+          "comments",
+          `${collection.threadArtifactId}.comment_collection.v1.json`,
+        ),
+        collection,
+      );
+    }
+    communitySourceAdapterArtifacts = {
+      communitySourcePlanPath,
+      threadManifestPath,
+      communityThreadContextPath,
+      commentCollectionManifestPath,
+      communityCommentContextPath,
+      communitySignalsPath,
+      communitySourceTelemetryPath,
+      communityDirectory,
+      communitySourceAdapters,
     };
   }
 
@@ -508,6 +653,7 @@ export async function runDiscoveryFromFile(
     ...(liveArtifacts ?? {}),
     ...(extractionArtifacts ?? {}),
     ...(structuredArtifacts ?? {}),
-    ...(sourceAdapterArtifacts ?? {}),
+    ...(hiringSourceAdapterArtifacts ?? {}),
+    ...(communitySourceAdapterArtifacts ?? {}),
   };
 }

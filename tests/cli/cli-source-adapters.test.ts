@@ -54,7 +54,7 @@ describe("discover CLI source-adapter composition root", () => {
     expect(() =>
       parseCliArguments(["request.json", "--source-adapter-mode", "selected_sources"]),
     ).toThrow(/source-families/u);
-    expect(() =>
+    expect(
       parseCliArguments([
         "request.json",
         "--source-adapter-mode",
@@ -62,7 +62,10 @@ describe("discover CLI source-adapter composition root", () => {
         "--source-families",
         "community",
       ]),
-    ).toThrow(/only hiring/u);
+    ).toMatchObject({
+      sourceAdapterMode: "selected_sources",
+      sourceFamilies: ["community"],
+    });
   });
 
   it("forwards hiring flags through the executable CLI composition root", async () => {

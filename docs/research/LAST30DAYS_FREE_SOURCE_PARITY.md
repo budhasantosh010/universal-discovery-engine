@@ -2,9 +2,9 @@
 
 ## Purpose
 
-This document preserves previously identified free or authenticated-free retrieval ideas without authorizing their implementation in C1-I.5.
+This document preserves previously identified free or authenticated-free retrieval ideas and records which ones have since been implemented under explicitly approved milestones.
 
-C1-I.5 implements only local structured parsing for already selected public resources. Every source below remains subject to product fit, legal review, terms/access review, privacy review, age-access review where relevant, and a separate milestone approval.
+C1-J.2 implements only the bounded public Reddit rows marked implemented below; all remaining future sources stay subject to product fit, legal review, terms/access review, privacy review, age-access review where relevant, and a separate milestone approval.
 
 Legend:
 
@@ -48,8 +48,8 @@ restricted         no implementation authorization; special legal/access/age rev
 | X session-based                                            | social posts                           | authenticated-free/session                                 | no operational session method authorized               | not implemented                    | separate access/legal review         | account security, session handling, privacy, terms, anti-abuse review                      | none until approved                                           | none until approved                                     | omit source                                         |
 | Truth Social session-based                                 | social posts                           | authenticated-free/session                                 | no operational session method authorized               | not implemented                    | separate access/legal review         | account security, session handling, privacy, terms, anti-abuse review                      | none until approved                                           | none until approved                                     | omit source                                         |
 
-## C1-I.5 boundary
+## Current boundary
 
-None of these adapters is implemented by C1-I.5. The structured parser may consume a public HTML page or document only after it has already been selected by the existing provider-independent search and frontier pipeline.
+C1-J.2 authorizes only the bounded Reddit community rows marked implemented above, in addition to source families already released by earlier milestones. Rows still marked `not implemented` remain unauthorized future work.
 
-No session harvesting, cookie extraction, login automation, CAPTCHA bypass, paywall bypass, proxy rotation, recursive expansion, or monitoring is authorized by this registry.
+No session harvesting, cookie extraction, login automation, CAPTCHA/challenge bypass, paywall bypass, proxy rotation, private-community access, recursive expansion, posting/replying/voting, or monitoring is authorized by this registry.

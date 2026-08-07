@@ -52,6 +52,19 @@ export async function main(args: string[]): Promise<number> {
       ...(parsed.maximumHiringJobsPerBoard === undefined
         ? {}
         : { maximumHiringJobsPerBoard: parsed.maximumHiringJobsPerBoard }),
+      ...(parsed.redditDepth === undefined ? {} : { redditDepth: parsed.redditDepth }),
+      ...(parsed.maximumRedditQueries === undefined
+        ? {}
+        : { maximumRedditQueries: parsed.maximumRedditQueries }),
+      ...(parsed.maximumRedditSubreddits === undefined
+        ? {}
+        : { maximumRedditSubreddits: parsed.maximumRedditSubreddits }),
+      ...(parsed.maximumRedditThreads === undefined
+        ? {}
+        : { maximumRedditThreads: parsed.maximumRedditThreads }),
+      ...(parsed.maximumRedditThreadDrill === undefined
+        ? {}
+        : { maximumRedditThreadDrill: parsed.maximumRedditThreadDrill }),
       environment,
     });
     console.log(

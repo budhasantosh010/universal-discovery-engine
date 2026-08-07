@@ -2,6 +2,7 @@ import type { LiveProviderPolicy, ProviderRuntimeMode } from "../config/index.js
 import type { ExtractionMode, StructuredContentMode } from "../extraction/index.js";
 import type {
   ExecutableSourceFamily,
+  RedditDepth,
   SourceAdapterMode,
 } from "../source-adapters/config/source-adapter-config.js";
 
@@ -20,10 +21,15 @@ export interface CliArguments {
   maximumHiringTargets?: number;
   maximumHiringBoardsPerTarget?: number;
   maximumHiringJobsPerBoard?: number;
+  redditDepth?: RedditDepth;
+  maximumRedditQueries?: number;
+  maximumRedditSubreddits?: number;
+  maximumRedditThreads?: number;
+  maximumRedditThreadDrill?: number;
 }
 
 const USAGE =
-  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--structured-content-mode none|selected_resources] [--max-structured-resources <count>] [--max-document-resources <count>] [--source-adapter-mode none|selected_sources] [--source-families hiring] [--max-hiring-targets <count>] [--max-hiring-boards-per-target <count>] [--max-hiring-jobs-per-board <count>] [--output <artifact.json>]";
+  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--structured-content-mode none|selected_resources] [--max-structured-resources <count>] [--max-document-resources <count>] [--source-adapter-mode none|selected_sources] [--source-families hiring,community] [--max-hiring-targets <count>] [--max-hiring-boards-per-target <count>] [--max-hiring-jobs-per-board <count>] [--reddit-depth quick|default|deep] [--reddit-max-queries <count>] [--reddit-max-subreddits <count>] [--reddit-max-threads <count>] [--reddit-max-thread-drill <count>] [--output <artifact.json>]";
 
 function providerMode(value: string | undefined): ProviderRuntimeMode {
   if (value === "fixture_only" || value === "live_search") return value;
@@ -51,7 +57,7 @@ function sourceAdapterMode(value: string | undefined): SourceAdapterMode {
 }
 
 function sourceFamilies(value: string | undefined): ExecutableSourceFamily[] {
-  if (!value) throw new Error("--source-families requires hiring");
+  if (!value) throw new Error("--source-families requires hiring, community, or both");
   const values = [
     ...new Set(
       value
@@ -60,10 +66,18 @@ function sourceFamilies(value: string | undefined): ExecutableSourceFamily[] {
         .filter(Boolean),
     ),
   ];
-  if (values.length === 0 || values.some((family) => family !== "hiring")) {
-    throw new Error("--source-families currently supports only hiring");
+  if (
+    values.length === 0 ||
+    values.some((family) => family !== "hiring" && family !== "community")
+  ) {
+    throw new Error("--source-families supports hiring and community");
   }
   return values as ExecutableSourceFamily[];
+}
+
+function redditDepth(value: string | undefined): RedditDepth {
+  if (value === "quick" || value === "default" || value === "deep") return value;
+  throw new Error("--reddit-depth requires quick, default, or deep");
 }
 
 function boundedCount(value: string | undefined, flag: string, maximum: number): number {
@@ -89,6 +103,11 @@ export function parseCliArguments(args: string[]): CliArguments {
   let configuredMaximumHiringTargets: number | undefined;
   let configuredMaximumHiringBoardsPerTarget: number | undefined;
   let configuredMaximumHiringJobsPerBoard: number | undefined;
+  let configuredRedditDepth: RedditDepth | undefined;
+  let configuredMaximumRedditQueries: number | undefined;
+  let configuredMaximumRedditSubreddits: number | undefined;
+  let configuredMaximumRedditThreads: number | undefined;
+  let configuredMaximumRedditThreadDrill: number | undefined;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -200,6 +219,49 @@ export function parseCliArguments(args: string[]): CliArguments {
       index += 1;
       continue;
     }
+    if (argument === "--reddit-depth") {
+      if (configuredRedditDepth !== undefined)
+        throw new Error("--reddit-depth may be specified only once");
+      configuredRedditDepth = redditDepth(args[index + 1]);
+      index += 1;
+      continue;
+    }
+    if (argument === "--reddit-max-queries") {
+      if (configuredMaximumRedditQueries !== undefined)
+        throw new Error("--reddit-max-queries may be specified only once");
+      configuredMaximumRedditQueries = boundedCount(args[index + 1], "--reddit-max-queries", 8);
+      index += 1;
+      continue;
+    }
+    if (argument === "--reddit-max-subreddits") {
+      if (configuredMaximumRedditSubreddits !== undefined)
+        throw new Error("--reddit-max-subreddits may be specified only once");
+      configuredMaximumRedditSubreddits = boundedCount(
+        args[index + 1],
+        "--reddit-max-subreddits",
+        20,
+      );
+      index += 1;
+      continue;
+    }
+    if (argument === "--reddit-max-threads") {
+      if (configuredMaximumRedditThreads !== undefined)
+        throw new Error("--reddit-max-threads may be specified only once");
+      configuredMaximumRedditThreads = boundedCount(args[index + 1], "--reddit-max-threads", 200);
+      index += 1;
+      continue;
+    }
+    if (argument === "--reddit-max-thread-drill") {
+      if (configuredMaximumRedditThreadDrill !== undefined)
+        throw new Error("--reddit-max-thread-drill may be specified only once");
+      configuredMaximumRedditThreadDrill = boundedCount(
+        args[index + 1],
+        "--reddit-max-thread-drill",
+        20,
+      );
+      index += 1;
+      continue;
+    }
     if (argument?.startsWith("--")) throw new Error(`Unknown option: ${argument}`);
     if (!argument) continue;
     if (inputPath !== undefined) throw new Error(USAGE);
@@ -244,7 +306,7 @@ export function parseCliArguments(args: string[]): CliArguments {
     configuredSourceAdapterMode === "selected_sources" &&
     configuredSourceFamilies === undefined
   ) {
-    throw new Error("selected_sources requires --source-families hiring");
+    throw new Error("selected_sources requires --source-families hiring, community, or both");
   }
   if (
     configuredSourceFamilies !== undefined &&
@@ -259,6 +321,19 @@ export function parseCliArguments(args: string[]): CliArguments {
     configuredSourceAdapterMode !== "selected_sources"
   ) {
     throw new Error("Hiring limits require --source-adapter-mode selected_sources");
+  }
+  if (
+    (configuredRedditDepth !== undefined ||
+      configuredMaximumRedditQueries !== undefined ||
+      configuredMaximumRedditSubreddits !== undefined ||
+      configuredMaximumRedditThreads !== undefined ||
+      configuredMaximumRedditThreadDrill !== undefined) &&
+    (configuredSourceAdapterMode !== "selected_sources" ||
+      configuredSourceFamilies?.includes("community") !== true)
+  ) {
+    throw new Error(
+      "Reddit options require --source-adapter-mode selected_sources and --source-families community",
+    );
   }
 
   return {
@@ -292,5 +367,18 @@ export function parseCliArguments(args: string[]): CliArguments {
     ...(configuredMaximumHiringJobsPerBoard === undefined
       ? {}
       : { maximumHiringJobsPerBoard: configuredMaximumHiringJobsPerBoard }),
+    ...(configuredRedditDepth === undefined ? {} : { redditDepth: configuredRedditDepth }),
+    ...(configuredMaximumRedditQueries === undefined
+      ? {}
+      : { maximumRedditQueries: configuredMaximumRedditQueries }),
+    ...(configuredMaximumRedditSubreddits === undefined
+      ? {}
+      : { maximumRedditSubreddits: configuredMaximumRedditSubreddits }),
+    ...(configuredMaximumRedditThreads === undefined
+      ? {}
+      : { maximumRedditThreads: configuredMaximumRedditThreads }),
+    ...(configuredMaximumRedditThreadDrill === undefined
+      ? {}
+      : { maximumRedditThreadDrill: configuredMaximumRedditThreadDrill }),
   };
 }
