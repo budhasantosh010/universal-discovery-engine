@@ -569,3 +569,14 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Forwarded source-adapter mode, source families, and all three CLI hiring caps; added an executable-`main()` regression that proves the four sidecars are created from CLI flags.<br>
 **Status:** Resolved; the executable CLI now reports `selected_sources` and emits all four validated C1-J sidecars.<br>
 **One-line solution:** Test composition-root forwarding through the actual CLI entry point, not only the underlying runner API.
+
+### 50. Real cross-project hiring proof could not rely on public web search availability
+
+**What:** The first real Project A to Project B hiring proof exited before source-adapter execution because every configured keyless general-web search provider was unavailable for the query.<br>
+**Where:** Live free-search target seeding for the C1-J bridge proof.<br>
+**When:** Final cross-project verification after Project B browser work.<br>
+**Why:** SearXNG was unconfigured and the public HTML search providers returned no executable result path, so a valid mission-supplied public ATS URL could not reach the hiring target planner.<br>
+**How:** Project A exited with code 4 and `All selected live discovery providers failed or no configured provider could execute a planned query.` before the hiring sidecars were written.<br>
+**Tried:** Preserved the free-search failure honestly, then allowed explicit public ATS URLs already present in the mission text to seed a cautious target hypothesis; the board still must pass normal public relationship validation before jobs are accepted.<br>
+**Status:** Resolved without bypassing ATS validation or treating the mission hint as evidence.<br>
+**One-line solution:** Treat mission-supplied public ATS URLs as unverified targeting hints while keeping public board validation mandatory.

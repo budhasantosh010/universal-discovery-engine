@@ -172,4 +172,25 @@ describe("deterministic hiring target planning", () => {
       skipOrFailureCode: "HIRING_TARGET_DOMAIN_MISSING",
     });
   });
+
+  it("accepts an explicitly supplied public ATS URL as a cautious targeting hint", async () => {
+    const fixture = await runDiscovery(baseRequest(), createTestContext());
+    const request = baseRequest({
+      description: "Review public hiring at https://boards.greenhouse.io/discord.",
+      subject: {
+        type: "company",
+        name: "Discord",
+        description: "Public board https://boards.greenhouse.io/discord",
+      },
+    });
+    const plan = buildHiringSourceTargetPlan({
+      request,
+      searchResults: { ...fixture.artifact, results: [] },
+      configuration: selectedConfiguration({ DISCOVERY_HIRING_MIN_TARGET_CONFIDENCE: "0.25" }),
+    });
+    const target = plan.targets.find((candidate) => candidate.companyNameHint === "Discord");
+    expect(target).toMatchObject({ status: "selected" });
+    expect(target?.candidateBoardUrls).toContain("https://boards.greenhouse.io/discord");
+    expect(target?.limitations.join(" ")).toMatch(/targeting hint only/iu);
+  });
 });

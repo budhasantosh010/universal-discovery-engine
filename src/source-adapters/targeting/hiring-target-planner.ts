@@ -47,6 +47,22 @@ function candidateKey(name: string, domain?: string): string {
     : `domain:${registrableDomain(domain)}`;
 }
 
+function missionPublicUrls(request: DiscoveryRequestV1): string[] {
+  const text = [request.description, request.subject.description].join("\n");
+  return [...text.matchAll(/https?:\/\/[^\s<>"')\]]+/giu)]
+    .map((match) => match[0].replace(/[.,;:!?]+$/u, ""))
+    .map((value) => safeUrl(value))
+    .filter((value): value is string => value !== undefined);
+}
+
+function companyNameFromBoardSlug(value: string): string {
+  return value
+    .split(/[-_]+/u)
+    .filter(Boolean)
+    .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+}
+
 function addReference(
   candidate: Candidate,
   reference: HiringSourceTargetV1["evidenceReferences"][number],
@@ -149,6 +165,20 @@ export function buildHiringSourceTargetPlan(
     candidate.score += 0.15;
     candidate.reasons.add("The mission explicitly names the subject.");
     candidate.limitations.add("The mission name alone does not prove an official company domain.");
+  }
+
+  for (const publicUrl of missionPublicUrls(input.request)) {
+    const detectedAts = detectAtsUrl(publicUrl);
+    if (detectedAts?.boardSlug === undefined) continue;
+    const candidate = ensureCandidate(candidates, {
+      companyName: companyNameFromBoardSlug(detectedAts.boardSlug),
+    });
+    candidate.boardUrls.add(publicUrl);
+    candidate.score += 0.28;
+    candidate.reasons.add("The mission explicitly supplied a public ATS board URL.");
+    candidate.limitations.add(
+      "A mission-supplied board URL is a targeting hint only until public board metadata validates the company relationship.",
+    );
   }
 
   for (const result of input.searchResults.results) {
