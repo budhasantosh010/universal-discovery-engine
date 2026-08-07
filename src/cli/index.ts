@@ -39,6 +39,19 @@ export async function main(args: string[]): Promise<number> {
       ...(parsed.maximumDocumentResources === undefined
         ? {}
         : { maximumDocumentResources: parsed.maximumDocumentResources }),
+      ...(parsed.sourceAdapterMode === undefined
+        ? {}
+        : { sourceAdapterMode: parsed.sourceAdapterMode }),
+      ...(parsed.sourceFamilies === undefined ? {} : { sourceFamilies: parsed.sourceFamilies }),
+      ...(parsed.maximumHiringTargets === undefined
+        ? {}
+        : { maximumHiringTargets: parsed.maximumHiringTargets }),
+      ...(parsed.maximumHiringBoardsPerTarget === undefined
+        ? {}
+        : { maximumHiringBoardsPerTarget: parsed.maximumHiringBoardsPerTarget }),
+      ...(parsed.maximumHiringJobsPerBoard === undefined
+        ? {}
+        : { maximumHiringJobsPerBoard: parsed.maximumHiringJobsPerBoard }),
       environment,
     });
     console.log(

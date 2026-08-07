@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseCliArguments } from "../../src/cli/arguments.js";
+import { main } from "../../src/cli/index.js";
 import {
   hiringSignalsOutputPath,
   jobCollectionOutputPath,
@@ -62,6 +63,36 @@ describe("discover CLI source-adapter composition root", () => {
         "community",
       ]),
     ).toThrow(/only hiring/u);
+  });
+
+  it("forwards hiring flags through the executable CLI composition root", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "discovery-hiring-main-cli-"));
+    temporaryDirectories.push(directory);
+    const output = join(directory, "artifact.search-results.v2.json");
+    const exitCode = await main([
+      "examples/video-editing.json",
+      "--provider-mode",
+      "fixture_only",
+      "--source-adapter-mode",
+      "selected_sources",
+      "--source-families",
+      "hiring",
+      "--max-hiring-targets",
+      "3",
+      "--max-hiring-boards-per-target",
+      "2",
+      "--max-hiring-jobs-per-board",
+      "10",
+      "--output",
+      output,
+    ]);
+    expect(exitCode).toBe(0);
+    const targetPlan = SourceTargetPlanArtifactV1Schema.parse(
+      JSON.parse(await readFile(sourceTargetPlanOutputPath(output), "utf8")) as unknown,
+    );
+    expect(targetPlan.policy.maximumTargets).toBe(3);
+    expect(targetPlan.policy.maximumBoardsPerTarget).toBe(2);
+    expect(targetPlan.artifactKind).toBe("source_target_plan.v1");
   });
 
   it("writes all four validated hiring sidecars while preserving fixture search behavior", async () => {

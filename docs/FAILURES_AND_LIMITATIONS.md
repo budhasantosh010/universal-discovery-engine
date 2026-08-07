@@ -558,3 +558,14 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Added a dedicated `test:live:hiring` command with a 30-second test timeout and reran the same reviewed public targets.<br>
 **Status:** Resolved; Greenhouse, Ashby, Lever, and Workable live proofs pass, while SmartRecruiters remains key-gated.<br>
 **One-line solution:** Keep test-framework timeouts above the adapter's bounded live-network budget.
+
+### 49. The executable discovery CLI parsed but did not forward C1-J source-adapter flags
+
+**What:** A real cross-project probe reported `source adapter mode: none` even though the executable command received `--source-adapter-mode selected_sources --source-families hiring` and bounded hiring limits.<br>
+**Where:** `src/cli/index.ts` composition root.<br>
+**When:** Project B's required pinned real Project A → Project B integration proof.<br>
+**Why:** `parseCliArguments` returned the C1-J values and `runDiscoveryFromFile` supported them, but the executable composition root forwarded only search, extraction, and structured-content options.<br>
+**How:** Search succeeded but the four hiring sidecars were never produced, making the release CLI behavior diverge from the direct runner tests.<br>
+**Tried:** Forwarded source-adapter mode, source families, and all three CLI hiring caps; added an executable-`main()` regression that proves the four sidecars are created from CLI flags.<br>
+**Status:** Resolved; the executable CLI now reports `selected_sources` and emits all four validated C1-J sidecars.<br>
+**One-line solution:** Test composition-root forwarding through the actual CLI entry point, not only the underlying runner API.
