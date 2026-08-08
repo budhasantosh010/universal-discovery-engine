@@ -690,3 +690,47 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Re-ran the exact case alone, confirmed production behavior, raised only that integration-style test timeout to 15 seconds, purged repo-owned parser residue, and reran the complete gate.<br>
 **Status:** Resolved; the complete gate passes with 547 tests and unchanged production document logic.<br>
 **One-line solution:** Give real worker integration tests a timeout that covers bounded full-suite process contention instead of changing production behavior.
+
+### 60. The C1-J.2 thread/comment manifests were generic in name but Reddit-specific in frozen shape
+
+**What:** The C1-J.3 pre-edit inspection found that `thread_manifest.v1` and `comment_collection_manifest.v1` from C1-J.2 hard-code the community/Reddit source family and Reddit-sized bounds despite their generic names.<br>
+**Where:** Frozen C1-J.2 community contracts.<br>
+**When:** C1-J.3 contract design.<br>
+**Why:** C1-J.2 was the first universal-thread consumer and froze source-family details into its manifest companion.<br>
+**How:** Reusing those manifests for GitHub would require mutating a published contract or lying about `sourceFamily`/adapter identity.<br>
+**Tried:** Kept frozen universal `thread.v1` and `comment_collection.v1` unchanged, and added developer-specific manifest/metadata companions around those universal files.<br>
+**Status:** Resolved without contract mutation.<br>
+**One-line solution:** Reuse truly universal conversation artifacts but add a new source-family companion when an earlier frozen manifest is not actually source-independent.
+
+### 61. Reserved GitHub qualifiers inside quotes initially survived sanitation
+
+**What:** The first C1-J.3 qualifier test removed normal `created:`/`repo:`/`is:` forms but left a single-quoted complete qualifier such as `'created:>2025-01-01'`.<br>
+**Where:** Developer GitHub query sanitizer.<br>
+**When:** First focused C1-J.3 test run.<br>
+**Why:** The initial regex handled quoted qualifier values, not a quote wrapping the entire qualifier expression.<br>
+**How:** The semantic query retained source syntax that could conflict with engine-owned temporal/repository constraints.<br>
+**Tried:** Added a dedicated whole-quoted-qualifier pass before the normal qualifier pass and kept qualifier-only rejection.<br>
+**Status:** Resolved; normal, quoted, mixed, and qualifier-only cases pass.<br>
+**One-line solution:** Strip both quoted values and wholly quoted reserved GitHub qualifiers before constructing controlled search syntax.
+
+### 62. Private GitHub results are a rejection outcome, not automatically an all-route transport failure
+
+**What:** An early test expected `GITHUB_ALL_PUBLIC_ROUTES_FAILED` whenever mocked GitHub search returned only a private repository.<br>
+**Where:** C1-J.3 controlled public-only test.<br>
+**When:** First source-runner proof.<br>
+**Why:** Search transport had actually succeeded; the product correctly rejected the private repository before persistence, leaving a valid zero-public-evidence/degraded outcome rather than a transport failure.<br>
+**How:** Repository/thread/comment/signal artifacts remained empty and private-resource rejection telemetry incremented.<br>
+**Tried:** Corrected the test to assert the real security invariant: private data never persists or drills, and the rejection count remains explicit.<br>
+**Status:** Resolved.<br>
+**One-line solution:** Distinguish successful retrieval followed by policy rejection from provider transport failure while preserving the public-only boundary.
+
+### 63. GitHub release metadata contains asset URLs even when the engine never downloads assets
+
+**What:** The first anonymous live C1-J.3 release proof incorrectly asserted that the GitHub release API response itself would not contain `browser_download_url` fields.<br>
+**Where:** `tests/live/github-developer.live.test.ts`.<br>
+**When:** Final anonymous GitHub live verification.<br>
+**Why:** GitHub legitimately includes asset metadata and download URLs inside the release-metadata response even when the client never follows those URLs.<br>
+**How:** Repository, issue/PR, and complete mission proofs passed, while only the over-strict release assertion failed.<br>
+**Tried:** Replaced the response-shape assertion with a network-observation assertion proving the client makes exactly one bounded release-metadata request and never requests `/releases/assets/` or `/download/` URLs.<br>
+**Status:** Resolved; the anonymous live GitHub suite passes 4/4 with zero paid requests/credits and no write operations.<br>
+**One-line solution:** Verify forbidden network behavior directly instead of rejecting harmless metadata fields returned by the upstream API.

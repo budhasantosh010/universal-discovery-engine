@@ -1,9 +1,16 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import {
+  GitHubAccessModeSchema,
+  GitHubDepthSchema,
+  type GitHubAccessMode,
+  type GitHubDepth,
+} from "../contracts/developer.js";
+export type { GitHubAccessMode, GitHubDepth } from "../contracts/developer.js";
 
 export const SourceAdapterModeSchema = z.enum(["none", "selected_sources"]);
 export type SourceAdapterMode = z.infer<typeof SourceAdapterModeSchema>;
-export const ExecutableSourceFamilySchema = z.enum(["hiring", "community"]);
+export const ExecutableSourceFamilySchema = z.enum(["hiring", "community", "developer"]);
 export type ExecutableSourceFamily = z.infer<typeof ExecutableSourceFamilySchema>;
 export const RedditDepthSchema = z.enum(["quick", "default", "deep"]);
 export type RedditDepth = z.infer<typeof RedditDepthSchema>;
@@ -56,6 +63,35 @@ export interface SourceAdapterConfiguration {
     arcticCacheMaximum: number;
     relevanceFloor: number;
     contentSafetyFilter: boolean;
+  };
+  github: {
+    enabled: boolean;
+    token?: string;
+    mode: GitHubAccessMode;
+    apiVersion: string;
+    depth: GitHubDepth;
+    maximumQueries: number;
+    maximumRepositoryTargets: number;
+    maximumDiscoveryItems: number;
+    maximumThreadDrillQuick: number;
+    maximumThreadDrillDefault: number;
+    maximumThreadDrillDeep: number;
+    maximumCommentsPerThread: number;
+    maximumTotalComments: number;
+    maximumReleasesPerRepository: number;
+    maximumAnonymousSearchRequests: number;
+    maximumAnonymousCoreRequests: number;
+    maximumAuthenticatedSearchRequests: number;
+    maximumAuthenticatedCoreRequests: number;
+    requestTimeoutMs: number;
+    maximumResponseBytes: number;
+    maximumBodyCharacters: number;
+    maximumCommentCharacters: number;
+    apiConcurrency: number;
+    maximumRateLimitWaitMs: number;
+    discussionsEnabled: boolean;
+    publicOnly: boolean;
+    allowGhCliToken: boolean;
   };
   smartRecruiters: {
     apiKey?: string;
@@ -150,6 +186,35 @@ function redditDepth(raw: string | undefined): RedditDepth {
     "REDDIT_DEPTH_INVALID",
     "DISCOVERY_REDDIT_DEPTH must be quick, default, or deep.",
   );
+}
+
+function githubDepth(raw: string | undefined): GitHubDepth {
+  const parsed = GitHubDepthSchema.safeParse(raw ?? "default");
+  if (parsed.success) return parsed.data;
+  throw new SourceAdapterConfigurationError(
+    "GITHUB_DEPTH_INVALID",
+    "DISCOVERY_GITHUB_DEPTH must be quick, default, or deep.",
+  );
+}
+
+function githubMode(raw: string | undefined): GitHubAccessMode {
+  const parsed = GitHubAccessModeSchema.safeParse(raw ?? "auto");
+  if (parsed.success) return parsed.data;
+  throw new SourceAdapterConfigurationError(
+    "GITHUB_MODE_INVALID",
+    "DISCOVERY_GITHUB_MODE must be auto, anonymous_only, or authenticated_if_configured.",
+  );
+}
+
+function githubApiVersion(raw: string | undefined): string {
+  const version = raw?.trim() || "2026-03-10";
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(version)) {
+    throw new SourceAdapterConfigurationError(
+      "GITHUB_API_VERSION_INVALID",
+      "DISCOVERY_GITHUB_API_VERSION must use YYYY-MM-DD.",
+    );
+  }
+  return version;
 }
 
 function modeValue(raw: string): SourceAdapterMode {
@@ -361,6 +426,47 @@ export function parseSourceAdapterConfiguration(
       "Per-thread Reddit comment limit cannot exceed total comment limit.",
     );
   }
+  const githubMaximumCommentsPerThread = integer({
+    environment,
+    key: "DISCOVERY_GITHUB_MAX_COMMENTS_PER_THREAD",
+    fallback: 15,
+    minimum: 1,
+    maximum: 20,
+    code: "GITHUB_COMMENT_BUDGET_INVALID",
+  });
+  const githubMaximumTotalComments = integer({
+    environment,
+    key: "DISCOVERY_GITHUB_MAX_COMMENTS_TOTAL",
+    fallback: 120,
+    minimum: 1,
+    maximum: 120,
+    code: "GITHUB_COMMENT_BUDGET_INVALID",
+  });
+  if (githubMaximumCommentsPerThread > githubMaximumTotalComments) {
+    throw new SourceAdapterConfigurationError(
+      "GITHUB_COMMENT_BUDGET_INVALID",
+      "Per-thread GitHub comment limit cannot exceed total GitHub comment limit.",
+    );
+  }
+  const githubToken = value(environment, "DISCOVERY_GITHUB_TOKEN");
+  const githubPublicOnly = booleanValue(environment, "DISCOVERY_GITHUB_PUBLIC_ONLY", true);
+  if (!githubPublicOnly) {
+    throw new SourceAdapterConfigurationError(
+      "GITHUB_PRIVATE_RESOURCE_REJECTED",
+      "C1-J.3 requires DISCOVERY_GITHUB_PUBLIC_ONLY=true.",
+    );
+  }
+  const githubAllowGhCliToken = booleanValue(
+    environment,
+    "DISCOVERY_GITHUB_ALLOW_GH_CLI_TOKEN",
+    false,
+  );
+  if (githubAllowGhCliToken) {
+    throw new SourceAdapterConfigurationError(
+      "GITHUB_AUTH_FORBIDDEN",
+      "Automatic gh CLI token discovery is not an approved C1-J.3 credential source.",
+    );
+  }
   const smartRecruitersApiKey = value(environment, "DISCOVERY_SMARTRECRUITERS_API_KEY");
 
   return {
@@ -561,6 +667,154 @@ export function parseSourceAdapterConfiguration(
         true,
       ),
     },
+    github: {
+      enabled: booleanValue(environment, "DISCOVERY_GITHUB_ENABLED", true),
+      ...(githubToken === undefined ? {} : { token: githubToken }),
+      mode: githubMode(value(environment, "DISCOVERY_GITHUB_MODE")),
+      apiVersion: githubApiVersion(value(environment, "DISCOVERY_GITHUB_API_VERSION")),
+      depth: githubDepth(value(environment, "DISCOVERY_GITHUB_DEPTH")),
+      maximumQueries: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_QUERIES",
+        fallback: 4,
+        minimum: 1,
+        maximum: 8,
+        code: "GITHUB_QUERY_BUDGET_INVALID",
+      }),
+      maximumRepositoryTargets: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_REPOSITORY_TARGETS",
+        fallback: 12,
+        minimum: 1,
+        maximum: 15,
+        code: "GITHUB_REPOSITORY_BUDGET_INVALID",
+      }),
+      maximumDiscoveryItems: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_DISCOVERY_ITEMS",
+        fallback: 50,
+        minimum: 1,
+        maximum: 60,
+        code: "GITHUB_DISCOVERY_BUDGET_INVALID",
+      }),
+      maximumThreadDrillQuick: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_THREAD_DRILL_QUICK",
+        fallback: 3,
+        minimum: 1,
+        maximum: 8,
+        code: "GITHUB_DRILL_BUDGET_INVALID",
+      }),
+      maximumThreadDrillDefault: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_THREAD_DRILL_DEFAULT",
+        fallback: 5,
+        minimum: 1,
+        maximum: 8,
+        code: "GITHUB_DRILL_BUDGET_INVALID",
+      }),
+      maximumThreadDrillDeep: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_THREAD_DRILL_DEEP",
+        fallback: 8,
+        minimum: 1,
+        maximum: 8,
+        code: "GITHUB_DRILL_BUDGET_INVALID",
+      }),
+      maximumCommentsPerThread: githubMaximumCommentsPerThread,
+      maximumTotalComments: githubMaximumTotalComments,
+      maximumReleasesPerRepository: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_RELEASES_PER_REPO",
+        fallback: 5,
+        minimum: 1,
+        maximum: 5,
+        code: "GITHUB_REPOSITORY_BUDGET_INVALID",
+      }),
+      maximumAnonymousSearchRequests: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_ANON_SEARCH_REQUESTS",
+        fallback: 6,
+        minimum: 1,
+        maximum: 30,
+        code: "GITHUB_RATE_BUDGET_INVALID",
+      }),
+      maximumAnonymousCoreRequests: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_ANON_CORE_REQUESTS",
+        fallback: 24,
+        minimum: 1,
+        maximum: 60,
+        code: "GITHUB_RATE_BUDGET_INVALID",
+      }),
+      maximumAuthenticatedSearchRequests: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_AUTH_SEARCH_REQUESTS",
+        fallback: 20,
+        minimum: 1,
+        maximum: 100,
+        code: "GITHUB_RATE_BUDGET_INVALID",
+      }),
+      maximumAuthenticatedCoreRequests: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_AUTH_CORE_REQUESTS",
+        fallback: 100,
+        minimum: 1,
+        maximum: 500,
+        code: "GITHUB_RATE_BUDGET_INVALID",
+      }),
+      requestTimeoutMs: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_REQUEST_TIMEOUT_MS",
+        fallback: 15_000,
+        minimum: 1_000,
+        maximum: 60_000,
+        code: "GITHUB_TIMEOUT_INVALID",
+      }),
+      maximumResponseBytes: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_RESPONSE_BYTES",
+        fallback: 4_194_304,
+        minimum: 1_024,
+        maximum: 20_971_520,
+        code: "GITHUB_RESPONSE_LIMIT_INVALID",
+      }),
+      maximumBodyCharacters: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_BODY_CHARACTERS",
+        fallback: 50_000,
+        minimum: 1_000,
+        maximum: 50_000,
+        code: "GITHUB_RESPONSE_LIMIT_INVALID",
+      }),
+      maximumCommentCharacters: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_COMMENT_CHARACTERS",
+        fallback: 10_000,
+        minimum: 500,
+        maximum: 10_000,
+        code: "GITHUB_RESPONSE_LIMIT_INVALID",
+      }),
+      apiConcurrency: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_API_CONCURRENCY",
+        fallback: 1,
+        minimum: 1,
+        maximum: 1,
+        code: "GITHUB_RATE_BUDGET_INVALID",
+      }),
+      maximumRateLimitWaitMs: integer({
+        environment,
+        key: "DISCOVERY_GITHUB_MAX_RATE_LIMIT_WAIT_MS",
+        fallback: 60_000,
+        minimum: 0,
+        maximum: 60_000,
+        code: "GITHUB_RATE_BUDGET_INVALID",
+      }),
+      discussionsEnabled: booleanValue(environment, "DISCOVERY_GITHUB_DISCUSSIONS_ENABLED", false),
+      publicOnly: githubPublicOnly,
+      allowGhCliToken: githubAllowGhCliToken,
+    },
     smartRecruiters: {
       ...(smartRecruitersApiKey === undefined ? {} : { apiKey: smartRecruitersApiKey }),
     },
@@ -577,6 +831,11 @@ export function publicSourceAdapterConfigurationFingerprint(
         sourceFamilies: configuration.sourceFamilies,
         hiring: configuration.hiring,
         reddit: configuration.reddit,
+        github: {
+          ...configuration.github,
+          token: undefined,
+          tokenConfigured: configuration.github.token !== undefined,
+        },
         smartRecruitersConfigured: configuration.smartRecruiters.apiKey !== undefined,
       }),
     )

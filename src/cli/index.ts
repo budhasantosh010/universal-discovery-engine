@@ -12,6 +12,7 @@ export async function main(args: string[]): Promise<number> {
   const secrets = [
     environment["DISCOVERY_TAVILY_API_KEY"],
     environment["DISCOVERY_BRAVE_API_KEY"],
+    environment["DISCOVERY_GITHUB_TOKEN"],
   ].filter((value): value is string => Boolean(value));
 
   let parsed;
@@ -65,6 +66,16 @@ export async function main(args: string[]): Promise<number> {
       ...(parsed.maximumRedditThreadDrill === undefined
         ? {}
         : { maximumRedditThreadDrill: parsed.maximumRedditThreadDrill }),
+      ...(parsed.githubDepth === undefined ? {} : { githubDepth: parsed.githubDepth }),
+      ...(parsed.maximumGitHubQueries === undefined
+        ? {}
+        : { maximumGitHubQueries: parsed.maximumGitHubQueries }),
+      ...(parsed.maximumGitHubRepositories === undefined
+        ? {}
+        : { maximumGitHubRepositories: parsed.maximumGitHubRepositories }),
+      ...(parsed.maximumGitHubThreadDrill === undefined
+        ? {}
+        : { maximumGitHubThreadDrill: parsed.maximumGitHubThreadDrill }),
       environment,
     });
     console.log(
@@ -96,6 +107,30 @@ export async function main(args: string[]): Promise<number> {
         ...("hiringSignalsPath" in run ? { hiringSignalsPath: run.hiringSignalsPath } : {}),
         ...("sourceAdapterTelemetryPath" in run
           ? { sourceAdapterTelemetryPath: run.sourceAdapterTelemetryPath }
+          : {}),
+        ...("developerSourcePlanPath" in run
+          ? { developerSourcePlanPath: run.developerSourcePlanPath }
+          : {}),
+        ...("developerRepositoryCollectionPath" in run
+          ? { developerRepositoryCollectionPath: run.developerRepositoryCollectionPath }
+          : {}),
+        ...("developerThreadManifestPath" in run
+          ? { developerThreadManifestPath: run.developerThreadManifestPath }
+          : {}),
+        ...("developerThreadMetadataPath" in run
+          ? { developerThreadMetadataPath: run.developerThreadMetadataPath }
+          : {}),
+        ...("developerCommentManifestPath" in run
+          ? { developerCommentManifestPath: run.developerCommentManifestPath }
+          : {}),
+        ...("developerCommentMetadataPath" in run
+          ? { developerCommentMetadataPath: run.developerCommentMetadataPath }
+          : {}),
+        ...("developerSignalsPath" in run
+          ? { developerSignalsPath: run.developerSignalsPath }
+          : {}),
+        ...("developerSourceTelemetryPath" in run
+          ? { developerSourceTelemetryPath: run.developerSourceTelemetryPath }
           : {}),
       }),
     );

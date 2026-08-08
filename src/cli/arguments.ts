@@ -2,6 +2,7 @@ import type { LiveProviderPolicy, ProviderRuntimeMode } from "../config/index.js
 import type { ExtractionMode, StructuredContentMode } from "../extraction/index.js";
 import type {
   ExecutableSourceFamily,
+  GitHubDepth,
   RedditDepth,
   SourceAdapterMode,
 } from "../source-adapters/config/source-adapter-config.js";
@@ -26,10 +27,14 @@ export interface CliArguments {
   maximumRedditSubreddits?: number;
   maximumRedditThreads?: number;
   maximumRedditThreadDrill?: number;
+  githubDepth?: GitHubDepth;
+  maximumGitHubQueries?: number;
+  maximumGitHubRepositories?: number;
+  maximumGitHubThreadDrill?: number;
 }
 
 const USAGE =
-  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--structured-content-mode none|selected_resources] [--max-structured-resources <count>] [--max-document-resources <count>] [--source-adapter-mode none|selected_sources] [--source-families hiring,community] [--max-hiring-targets <count>] [--max-hiring-boards-per-target <count>] [--max-hiring-jobs-per-board <count>] [--reddit-depth quick|default|deep] [--reddit-max-queries <count>] [--reddit-max-subreddits <count>] [--reddit-max-threads <count>] [--reddit-max-thread-drill <count>] [--output <artifact.json>]";
+  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--structured-content-mode none|selected_resources] [--max-structured-resources <count>] [--max-document-resources <count>] [--source-adapter-mode none|selected_sources] [--source-families hiring,community,developer] [--max-hiring-targets <count>] [--max-hiring-boards-per-target <count>] [--max-hiring-jobs-per-board <count>] [--reddit-depth quick|default|deep] [--reddit-max-queries <count>] [--reddit-max-subreddits <count>] [--reddit-max-threads <count>] [--reddit-max-thread-drill <count>] [--github-depth quick|default|deep] [--github-max-queries <count>] [--github-max-repositories <count>] [--github-max-thread-drill <count>] [--output <artifact.json>]";
 
 function providerMode(value: string | undefined): ProviderRuntimeMode {
   if (value === "fixture_only" || value === "live_search") return value;
@@ -57,7 +62,8 @@ function sourceAdapterMode(value: string | undefined): SourceAdapterMode {
 }
 
 function sourceFamilies(value: string | undefined): ExecutableSourceFamily[] {
-  if (!value) throw new Error("--source-families requires hiring, community, or both");
+  if (!value)
+    throw new Error("--source-families requires hiring, community, developer, or a combination");
   const values = [
     ...new Set(
       value
@@ -68,9 +74,9 @@ function sourceFamilies(value: string | undefined): ExecutableSourceFamily[] {
   ];
   if (
     values.length === 0 ||
-    values.some((family) => family !== "hiring" && family !== "community")
+    values.some((family) => family !== "hiring" && family !== "community" && family !== "developer")
   ) {
-    throw new Error("--source-families supports hiring and community");
+    throw new Error("--source-families supports hiring, community, and developer");
   }
   return values as ExecutableSourceFamily[];
 }
@@ -78,6 +84,11 @@ function sourceFamilies(value: string | undefined): ExecutableSourceFamily[] {
 function redditDepth(value: string | undefined): RedditDepth {
   if (value === "quick" || value === "default" || value === "deep") return value;
   throw new Error("--reddit-depth requires quick, default, or deep");
+}
+
+function githubDepth(value: string | undefined): GitHubDepth {
+  if (value === "quick" || value === "default" || value === "deep") return value;
+  throw new Error("--github-depth requires quick, default, or deep");
 }
 
 function boundedCount(value: string | undefined, flag: string, maximum: number): number {
@@ -108,6 +119,10 @@ export function parseCliArguments(args: string[]): CliArguments {
   let configuredMaximumRedditSubreddits: number | undefined;
   let configuredMaximumRedditThreads: number | undefined;
   let configuredMaximumRedditThreadDrill: number | undefined;
+  let configuredGitHubDepth: GitHubDepth | undefined;
+  let configuredMaximumGitHubQueries: number | undefined;
+  let configuredMaximumGitHubRepositories: number | undefined;
+  let configuredMaximumGitHubThreadDrill: number | undefined;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -262,6 +277,42 @@ export function parseCliArguments(args: string[]): CliArguments {
       index += 1;
       continue;
     }
+    if (argument === "--github-depth") {
+      if (configuredGitHubDepth !== undefined)
+        throw new Error("--github-depth may be specified only once");
+      configuredGitHubDepth = githubDepth(args[index + 1]);
+      index += 1;
+      continue;
+    }
+    if (argument === "--github-max-queries") {
+      if (configuredMaximumGitHubQueries !== undefined)
+        throw new Error("--github-max-queries may be specified only once");
+      configuredMaximumGitHubQueries = boundedCount(args[index + 1], "--github-max-queries", 8);
+      index += 1;
+      continue;
+    }
+    if (argument === "--github-max-repositories") {
+      if (configuredMaximumGitHubRepositories !== undefined)
+        throw new Error("--github-max-repositories may be specified only once");
+      configuredMaximumGitHubRepositories = boundedCount(
+        args[index + 1],
+        "--github-max-repositories",
+        15,
+      );
+      index += 1;
+      continue;
+    }
+    if (argument === "--github-max-thread-drill") {
+      if (configuredMaximumGitHubThreadDrill !== undefined)
+        throw new Error("--github-max-thread-drill may be specified only once");
+      configuredMaximumGitHubThreadDrill = boundedCount(
+        args[index + 1],
+        "--github-max-thread-drill",
+        8,
+      );
+      index += 1;
+      continue;
+    }
     if (argument?.startsWith("--")) throw new Error(`Unknown option: ${argument}`);
     if (!argument) continue;
     if (inputPath !== undefined) throw new Error(USAGE);
@@ -306,7 +357,9 @@ export function parseCliArguments(args: string[]): CliArguments {
     configuredSourceAdapterMode === "selected_sources" &&
     configuredSourceFamilies === undefined
   ) {
-    throw new Error("selected_sources requires --source-families hiring, community, or both");
+    throw new Error(
+      "selected_sources requires --source-families hiring, community, developer, or a combination",
+    );
   }
   if (
     configuredSourceFamilies !== undefined &&
@@ -333,6 +386,18 @@ export function parseCliArguments(args: string[]): CliArguments {
   ) {
     throw new Error(
       "Reddit options require --source-adapter-mode selected_sources and --source-families community",
+    );
+  }
+  if (
+    (configuredGitHubDepth !== undefined ||
+      configuredMaximumGitHubQueries !== undefined ||
+      configuredMaximumGitHubRepositories !== undefined ||
+      configuredMaximumGitHubThreadDrill !== undefined) &&
+    (configuredSourceAdapterMode !== "selected_sources" ||
+      configuredSourceFamilies?.includes("developer") !== true)
+  ) {
+    throw new Error(
+      "GitHub options require --source-adapter-mode selected_sources and --source-families developer",
     );
   }
 
@@ -380,5 +445,15 @@ export function parseCliArguments(args: string[]): CliArguments {
     ...(configuredMaximumRedditThreadDrill === undefined
       ? {}
       : { maximumRedditThreadDrill: configuredMaximumRedditThreadDrill }),
+    ...(configuredGitHubDepth === undefined ? {} : { githubDepth: configuredGitHubDepth }),
+    ...(configuredMaximumGitHubQueries === undefined
+      ? {}
+      : { maximumGitHubQueries: configuredMaximumGitHubQueries }),
+    ...(configuredMaximumGitHubRepositories === undefined
+      ? {}
+      : { maximumGitHubRepositories: configuredMaximumGitHubRepositories }),
+    ...(configuredMaximumGitHubThreadDrill === undefined
+      ? {}
+      : { maximumGitHubThreadDrill: configuredMaximumGitHubThreadDrill }),
   };
 }

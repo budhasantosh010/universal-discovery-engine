@@ -42,9 +42,12 @@ import {
 import {
   parseSourceAdapterConfiguration,
   runSelectedCommunitySourceAdapters,
+  runSelectedDeveloperSourceAdapters,
   runSelectedHiringSourceAdapters,
   type CommunitySourceRunnerDependencies,
+  type DeveloperSourceRunnerDependencies,
   type ExecutableSourceFamily,
+  type GitHubDepth,
   type HiringSourceRunnerDependencies,
   type RedditDepth,
   type SourceAdapterMode,
@@ -148,6 +151,42 @@ export function communityOutputDirectory(outputPath: string): string {
   return join(dirname(resolve(outputPath)), "community");
 }
 
+export function developerSourcePlanOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "developer-source-plan.v1.json");
+}
+
+export function developerRepositoryCollectionOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "developer-repository-collection.v1.json");
+}
+
+export function developerThreadManifestOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "developer-thread-manifest.v1.json");
+}
+
+export function developerThreadMetadataOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "developer-thread-metadata.v1.json");
+}
+
+export function developerCommentManifestOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "developer-comment-collection-manifest.v1.json");
+}
+
+export function developerCommentMetadataOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "developer-comment-metadata.v1.json");
+}
+
+export function developerSignalsOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "developer-signals.v1.json");
+}
+
+export function developerSourceTelemetryOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "developer-source-run-telemetry.v1.json");
+}
+
+export function developerOutputDirectory(outputPath: string): string {
+  return join(dirname(resolve(outputPath)), "developer");
+}
+
 function liveRequest(input: unknown, policy: LiveProviderPolicy): DiscoveryRequestV1 {
   const request = DiscoveryRequestV1Schema.parse(input);
   return DiscoveryRequestV1Schema.parse({
@@ -178,8 +217,13 @@ export interface RunDiscoveryFromFileOptions {
   maximumRedditSubreddits?: number;
   maximumRedditThreads?: number;
   maximumRedditThreadDrill?: number;
+  githubDepth?: GitHubDepth;
+  maximumGitHubQueries?: number;
+  maximumGitHubRepositories?: number;
+  maximumGitHubThreadDrill?: number;
   sourceAdapterDependencies?: HiringSourceRunnerDependencies;
   communitySourceAdapterDependencies?: CommunitySourceRunnerDependencies;
+  developerSourceAdapterDependencies?: DeveloperSourceRunnerDependencies;
   environment?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
 }
@@ -263,6 +307,22 @@ export async function runDiscoveryFromFile(
               DISCOVERY_REDDIT_MAX_THREADS_DRILLED_DEFAULT: String(
                 options.maximumRedditThreadDrill,
               ),
+            }),
+    ...(options.githubDepth === undefined ? {} : { DISCOVERY_GITHUB_DEPTH: options.githubDepth }),
+    ...(options.maximumGitHubQueries === undefined
+      ? {}
+      : { DISCOVERY_GITHUB_MAX_QUERIES: String(options.maximumGitHubQueries) }),
+    ...(options.maximumGitHubRepositories === undefined
+      ? {}
+      : { DISCOVERY_GITHUB_MAX_REPOSITORY_TARGETS: String(options.maximumGitHubRepositories) }),
+    ...(options.maximumGitHubThreadDrill === undefined
+      ? {}
+      : options.githubDepth === "quick"
+        ? { DISCOVERY_GITHUB_MAX_THREAD_DRILL_QUICK: String(options.maximumGitHubThreadDrill) }
+        : options.githubDepth === "deep"
+          ? { DISCOVERY_GITHUB_MAX_THREAD_DRILL_DEEP: String(options.maximumGitHubThreadDrill) }
+          : {
+              DISCOVERY_GITHUB_MAX_THREAD_DRILL_DEFAULT: String(options.maximumGitHubThreadDrill),
             }),
   };
   const sourceConfiguration = parseSourceAdapterConfiguration(
@@ -580,6 +640,91 @@ export async function runDiscoveryFromFile(
     };
   }
 
+  let developerSourceAdapterArtifacts:
+    | {
+        developerSourcePlanPath: string;
+        developerRepositoryCollectionPath: string;
+        developerThreadManifestPath: string;
+        developerThreadMetadataPath: string;
+        developerCommentManifestPath: string;
+        developerCommentMetadataPath: string;
+        developerSignalsPath: string;
+        developerSourceTelemetryPath: string;
+        developerDirectory: string;
+        developerSourceAdapters: Awaited<ReturnType<typeof runSelectedDeveloperSourceAdapters>>;
+      }
+    | undefined;
+
+  if (
+    sourceConfiguration.mode === "selected_sources" &&
+    sourceConfiguration.sourceFamilies.includes("developer")
+  ) {
+    const developerSourceAdapters = await runSelectedDeveloperSourceAdapters({
+      request,
+      searchResults: result.artifact,
+      sourceConfiguration,
+      ...(options.developerSourceAdapterDependencies === undefined
+        ? {}
+        : { dependencies: options.developerSourceAdapterDependencies }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    const developerSourcePlanPath = developerSourcePlanOutputPath(resolvedOutput);
+    const developerRepositoryCollectionPath =
+      developerRepositoryCollectionOutputPath(resolvedOutput);
+    const developerThreadManifestPath = developerThreadManifestOutputPath(resolvedOutput);
+    const developerThreadMetadataPath = developerThreadMetadataOutputPath(resolvedOutput);
+    const developerCommentManifestPath = developerCommentManifestOutputPath(resolvedOutput);
+    const developerCommentMetadataPath = developerCommentMetadataOutputPath(resolvedOutput);
+    const developerSignalsPath = developerSignalsOutputPath(resolvedOutput);
+    const developerSourceTelemetryPath = developerSourceTelemetryOutputPath(resolvedOutput);
+    const developerDirectory = developerOutputDirectory(resolvedOutput);
+    await writeJsonAtomically(developerSourcePlanPath, developerSourceAdapters.plan);
+    await writeJsonAtomically(
+      developerRepositoryCollectionPath,
+      developerSourceAdapters.repositoryCollection,
+    );
+    await writeJsonAtomically(developerThreadManifestPath, developerSourceAdapters.threadManifest);
+    await writeJsonAtomically(developerThreadMetadataPath, developerSourceAdapters.threadMetadata);
+    await writeJsonAtomically(
+      developerCommentManifestPath,
+      developerSourceAdapters.commentManifest,
+    );
+    await writeJsonAtomically(
+      developerCommentMetadataPath,
+      developerSourceAdapters.commentMetadata,
+    );
+    await writeJsonAtomically(developerSignalsPath, developerSourceAdapters.signals);
+    await writeJsonAtomically(developerSourceTelemetryPath, developerSourceAdapters.telemetry);
+    for (const thread of developerSourceAdapters.threads) {
+      await writeJsonAtomically(
+        join(developerDirectory, "threads", `${thread.artifactId}.thread.v1.json`),
+        thread,
+      );
+    }
+    for (const collection of developerSourceAdapters.commentCollections) {
+      await writeJsonAtomically(
+        join(
+          developerDirectory,
+          "comments",
+          `${collection.threadArtifactId}.comment_collection.v1.json`,
+        ),
+        collection,
+      );
+    }
+    developerSourceAdapterArtifacts = {
+      developerSourcePlanPath,
+      developerRepositoryCollectionPath,
+      developerThreadManifestPath,
+      developerThreadMetadataPath,
+      developerCommentManifestPath,
+      developerCommentMetadataPath,
+      developerSignalsPath,
+      developerSourceTelemetryPath,
+      developerDirectory,
+      developerSourceAdapters,
+    };
+  }
+
   let liveArtifacts:
     | {
         telemetryPath: string;
@@ -655,5 +800,6 @@ export async function runDiscoveryFromFile(
     ...(structuredArtifacts ?? {}),
     ...(hiringSourceAdapterArtifacts ?? {}),
     ...(communitySourceAdapterArtifacts ?? {}),
+    ...(developerSourceAdapterArtifacts ?? {}),
   };
 }

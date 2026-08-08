@@ -20,6 +20,7 @@ interface ProviderHttpRequestBase {
   maxResponseBytes?: number;
   expectedContentTypes?: readonly string[];
   beforeAttempt?: (attempt: number) => void | Promise<void>;
+  observeResponseHeaders?: (input: { statusCode: number; headers: Headers }) => void;
 }
 
 export interface ProviderHttpRequest<T> extends ProviderHttpRequestBase {
@@ -219,6 +220,7 @@ export class ProviderHttpClient {
         ...(input.body === undefined ? {} : { body: input.body }),
         signal: controller.signal,
       });
+      input.observeResponseHeaders?.({ statusCode: response.status, headers: response.headers });
       const retryable = RETRYABLE_STATUS.has(response.status);
       if (!response.ok) {
         const retryAfterMs = retryable

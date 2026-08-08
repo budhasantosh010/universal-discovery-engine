@@ -240,3 +240,48 @@ pnpm test:live:structured-content
 ```
 
 See `docs/C1_I5_UNIVERSAL_CONTENT_PARSING.md`.
+
+## C1-J.3 GitHub developer-intelligence configuration
+
+GitHub developer intelligence is separately opt-in through the source-adapter controls:
+
+```text
+DISCOVERY_SOURCE_ADAPTER_MODE=selected_sources
+DISCOVERY_SOURCE_FAMILIES=developer
+DISCOVERY_GITHUB_ENABLED=true
+DISCOVERY_GITHUB_MODE=auto
+DISCOVERY_GITHUB_API_VERSION=2026-03-10
+DISCOVERY_GITHUB_DEPTH=default
+```
+
+`DISCOVERY_GITHUB_TOKEN` is optional Project-A-only secret configuration. Without it, public REST remains available anonymously. With it, the client may use authenticated-free rate budget, but `DISCOVERY_GITHUB_PUBLIC_ONLY=true` remains mandatory and every repository is revalidated public before persistence/drill. The token never belongs in CLI flags, output files, telemetry, Doctor messages, public fingerprints, or Project B.
+
+Automatic GitHub CLI token extraction is not enabled. `DISCOVERY_GITHUB_ALLOW_GH_CLI_TOKEN=false` is the supported C1-J.3 setting.
+
+Bounded request/content settings are listed in `.env.example`. Default request concurrency is one. Search and core budgets are managed separately. `403`/`429` responses stop the affected lane unless one server-directed wait fits the configured run budget; already valid artifacts remain usable.
+
+Optional GitHub Discussions require both `DISCOVERY_GITHUB_DISCUSSIONS_ENABLED=true` and configured authenticated-free access. Missing/failed Discussion access never blocks normal GitHub REST intelligence.
+
+CLI example:
+
+```bash
+pnpm discover <request.json> \
+  --provider-mode live_search \
+  --provider-policy free_only \
+  --source-adapter-mode selected_sources \
+  --source-families developer \
+  --github-depth default \
+  --github-max-queries 4 \
+  --github-max-repositories 8 \
+  --github-max-thread-drill 5 \
+  --output outputs/live/developer.search-results.v2.json
+```
+
+Live proof:
+
+```powershell
+$env:RUN_LIVE_GITHUB_TESTS = "1"
+pnpm test:live:github
+```
+
+Optional live target controls are `DISCOVERY_TEST_GITHUB_REPOSITORY` and `DISCOVERY_TEST_GITHUB_QUERY`. See `docs/C1_J3_GITHUB_DEVELOPER_INTELLIGENCE.md`.

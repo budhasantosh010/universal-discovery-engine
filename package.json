@@ -24,6 +24,7 @@
     "test:live:hiring": "vitest run tests/live/hiring-providers.live.test.ts --testTimeout=30000",
     "test:live:reddit": "vitest run tests/live/reddit-keyless.live.test.ts -t \"runs a bounded free-only mission\" --testTimeout=60000",
     "test:live:reddit:routes": "set RUN_LIVE_REDDIT_ROUTE_PROBES=1&& vitest run tests/live/reddit-keyless.live.test.ts -t \"probes RSS, Shreddit listing, optional comments and Arctic\" --testTimeout=60000",
+    "test:live:github": "vitest run tests/live/github-developer.live.test.ts --testTimeout=90000",
     "benchmark": "tsx src/benchmarks/index.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },

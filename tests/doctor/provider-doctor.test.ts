@@ -24,6 +24,58 @@ function jsonResponse(body: string): Response {
   return new Response(body, { headers: { "content-type": "application/json" } });
 }
 
+function githubResponse(url: string): Response | undefined {
+  if (url === "https://api.github.com/rate_limit") {
+    return new Response(
+      JSON.stringify({
+        resources: {
+          core: { limit: 60, remaining: 59, reset: 1893456000, used: 1 },
+          search: { limit: 10, remaining: 9, reset: 1893456000, used: 1 },
+        },
+      }),
+      {
+        headers: {
+          "content-type": "application/json",
+          "x-ratelimit-resource": "core",
+          "x-ratelimit-limit": "60",
+          "x-ratelimit-remaining": "59",
+          "x-ratelimit-used": "1",
+          "x-ratelimit-reset": "1893456000",
+        },
+      },
+    );
+  }
+  if (url === "https://api.github.com/repos/microsoft/TypeScript") {
+    return new Response(
+      JSON.stringify({
+        id: 20929025,
+        name: "TypeScript",
+        full_name: "microsoft/TypeScript",
+        private: false,
+        visibility: "public",
+        owner: { login: "microsoft" },
+        html_url: "https://github.com/microsoft/TypeScript",
+        description: "TypeScript is a superset of JavaScript.",
+        fork: false,
+        archived: false,
+        disabled: false,
+        topics: ["typescript"],
+      }),
+      {
+        headers: {
+          "content-type": "application/json",
+          "x-ratelimit-resource": "core",
+          "x-ratelimit-limit": "60",
+          "x-ratelimit-remaining": "58",
+          "x-ratelimit-used": "2",
+          "x-ratelimit-reset": "1893456000",
+        },
+      },
+    );
+  }
+  return undefined;
+}
+
 function redditResponse(url: string): Response | undefined {
   if (url.includes("reddit.com/r/typescript/search.rss")) {
     return new Response(
@@ -75,7 +127,7 @@ describe("provider doctor V2", () => {
     expect(fetchImplementation).not.toHaveBeenCalled();
     expect(report.artifactKind).toBe("provider_health_report.v1");
     expect(report.mode).toBe("configuration_only");
-    expect(report.providers).toHaveLength(18);
+    expect(report.providers).toHaveLength(28);
     expect(report.paidRequestsConsumed).toBe(0);
     expect(providerDoctorSucceeded(report)).toBe(true);
     const output = formatProviderDoctorResults(report);
@@ -90,6 +142,8 @@ describe("provider doctor V2", () => {
       if (url.includes("maxitem")) return Promise.resolve(jsonResponse("123456"));
       const reddit = redditResponse(url);
       if (reddit !== undefined) return Promise.resolve(reddit);
+      const github = githubResponse(url);
+      if (github !== undefined) return Promise.resolve(github);
       return Promise.reject(new Error(`unexpected request ${url}`));
     });
     const report = await runProviderDoctor({
@@ -102,13 +156,20 @@ describe("provider doctor V2", () => {
         nowIso: () => "2026-08-03T00:00:00.000Z",
       },
     });
-    expect(fetchImplementation).toHaveBeenCalledTimes(4);
+    expect(fetchImplementation).toHaveBeenCalledTimes(6);
     expect(report.mode).toBe("free_live_probe");
     expect(report.paidRequestsConsumed).toBe(0);
     expect(
       report.providers.find((provider) => provider.providerId === "tavily_search"),
     ).toMatchObject({
       liveProbePerformed: false,
+      paidRequestConsumed: false,
+    });
+    expect(
+      report.providers.find((provider) => provider.providerId === "github_repository_search"),
+    ).toMatchObject({
+      healthState: "healthy",
+      liveProbePerformed: true,
       paidRequestConsumed: false,
     });
     expect(providerDoctorSucceeded(report)).toBe(true);
@@ -121,6 +182,8 @@ describe("provider doctor V2", () => {
       if (url.includes("maxitem")) return Promise.resolve(jsonResponse("123456"));
       const reddit = redditResponse(url);
       if (reddit !== undefined) return Promise.resolve(reddit);
+      const github = githubResponse(url);
+      if (github !== undefined) return Promise.resolve(github);
       return Promise.reject(new Error(`unexpected request ${url}`));
     });
     const report = await runProviderDoctor({
@@ -137,7 +200,7 @@ describe("provider doctor V2", () => {
         nowIso: () => "2026-08-03T00:00:00.000Z",
       },
     });
-    expect(fetchImplementation).toHaveBeenCalledTimes(6);
+    expect(fetchImplementation).toHaveBeenCalledTimes(8);
     expect(report.paidRequestsConsumed).toBe(0);
     expect(
       report.providers.find((provider) => provider.providerId === "reddit_shreddit_comments"),
@@ -154,6 +217,8 @@ describe("provider doctor V2", () => {
       if (url.includes("maxitem")) return Promise.resolve(jsonResponse("123456"));
       const reddit = redditResponse(url);
       if (reddit !== undefined) return Promise.resolve(reddit);
+      const github = githubResponse(url);
+      if (github !== undefined) return Promise.resolve(github);
       if (url.includes("api.tavily.com/search")) {
         return Promise.resolve(
           jsonResponse('{"query":"video","results":[],"usage":{"credits":1}}'),
@@ -175,7 +240,7 @@ describe("provider doctor V2", () => {
         nowIso: () => "2026-08-03T00:00:00.000Z",
       },
     });
-    expect(fetchImplementation).toHaveBeenCalledTimes(6);
+    expect(fetchImplementation).toHaveBeenCalledTimes(8);
     expect(report.mode).toBe("paid_live_probe");
     expect(report.paidRequestsConsumed).toBe(2);
     expect(providerDoctorSucceeded(report)).toBe(true);

@@ -29,6 +29,8 @@ import {
   fetchShredditListing,
   deterministicJobBoardId,
   GreenhousePublicJobsAdapter,
+  GitHubApiClient,
+  GitHubDeveloperError,
   LeverPublicJobsAdapter,
   parseSourceAdapterConfiguration,
   redditPostRef,
@@ -271,64 +273,84 @@ function sourceAdapterConfigurationResults(
 ): ProviderDoctorResultV1[] {
   const configuration = parseSourceAdapterConfiguration(environment);
   const registry = new SourceAdapterRegistry();
-  return [...registry.listByFamily("hiring"), ...registry.listByFamily("community")].map(
-    (capability) => {
-      const authMissing =
-        capability.authentication.required && configuration.smartRecruiters.apiKey === undefined;
-      const redditDisabled =
-        capability.sourceFamily === "community" && !configuration.reddit.enabled;
-      const arcticDisabled =
-        capability.adapterId === "reddit_arctic_score_backfill" &&
-        !configuration.reddit.arcticEnabled;
-      const configured = !authMissing && !redditDisabled && !arcticDisabled;
-      const state: ProviderHealthState = authMissing
-        ? "auth_missing"
-        : configured
-          ? "healthy"
-          : "unconfigured";
-      return ProviderDoctorResultV1Schema.parse({
-        providerId: capability.adapterId,
-        configured,
-        available: configured,
-        healthState: state,
-        checks: [
-          {
-            id: "registration",
-            passed: true,
-            safeMessage: `Adapter is registered in source-adapter registry ${capability.adapterVersion}.`,
-          },
-          {
-            id: "capability",
-            passed: ["hiring", "community"].includes(capability.sourceFamily),
-            safeMessage: `Access category is ${capability.accessCategory}; request and item limits are bounded.`,
-          },
-          {
-            id: "authentication",
-            passed: !authMissing,
-            safeMessage: authMissing
-              ? "Required authentication is not configured; public fallbacks remain available."
-              : capability.authentication.required
-                ? "Required authentication is configured without exposing its value."
-                : "No authentication is required.",
-          },
-          ...(capability.sourceFamily === "community"
-            ? [
-                {
-                  id: "reddit_policy",
-                  passed: configured,
-                  safeMessage: configured
-                    ? `Reddit ${configuration.reddit.depth} depth and bounded keyless budgets are valid; no Reddit login or OAuth is configured.`
-                    : "The Reddit route is disabled by configuration.",
-                },
-              ]
-            : []),
-        ],
-        liveProbePerformed: false,
-        paidRequestConsumed: false,
-        suggestedFixes: fixes(state, capability.adapterId),
-      });
-    },
-  );
+  return [
+    ...registry.listByFamily("hiring"),
+    ...registry.listByFamily("community"),
+    ...registry.listByFamily("developer"),
+  ].map((capability) => {
+    const authMissing =
+      capability.authentication.required &&
+      (capability.adapterId === "smartrecruiters_posting_api"
+        ? configuration.smartRecruiters.apiKey === undefined
+        : capability.sourceFamily === "developer"
+          ? configuration.github.token === undefined
+          : false);
+    const redditDisabled = capability.sourceFamily === "community" && !configuration.reddit.enabled;
+    const arcticDisabled =
+      capability.adapterId === "reddit_arctic_score_backfill" &&
+      !configuration.reddit.arcticEnabled;
+    const githubDisabled = capability.sourceFamily === "developer" && !configuration.github.enabled;
+    const configured = !authMissing && !redditDisabled && !arcticDisabled && !githubDisabled;
+    const state: ProviderHealthState = authMissing
+      ? "auth_missing"
+      : configured
+        ? "healthy"
+        : "unconfigured";
+    return ProviderDoctorResultV1Schema.parse({
+      providerId: capability.adapterId,
+      configured,
+      available: configured,
+      healthState: state,
+      checks: [
+        {
+          id: "registration",
+          passed: true,
+          safeMessage: `Adapter is registered in source-adapter registry ${capability.adapterVersion}.`,
+        },
+        {
+          id: "capability",
+          passed: ["hiring", "community", "developer"].includes(capability.sourceFamily),
+          safeMessage: `Access category is ${capability.accessCategory}; request and item limits are bounded.`,
+        },
+        {
+          id: "authentication",
+          passed: !authMissing,
+          safeMessage: authMissing
+            ? "Required authentication is not configured; public fallbacks remain available."
+            : capability.authentication.required
+              ? "Required authentication is configured without exposing its value."
+              : "No authentication is required.",
+        },
+        ...(capability.sourceFamily === "community"
+          ? [
+              {
+                id: "reddit_policy",
+                passed: configured,
+                safeMessage: configured
+                  ? `Reddit ${configuration.reddit.depth} depth and bounded keyless budgets are valid; no Reddit login or OAuth is configured.`
+                  : "The Reddit route is disabled by configuration.",
+              },
+            ]
+          : []),
+        ...(capability.sourceFamily === "developer"
+          ? [
+              {
+                id: "github_policy",
+                passed: configured,
+                safeMessage: configured
+                  ? `GitHub ${configuration.github.depth} depth is public-only and read-only; token presence is ${configuration.github.token === undefined ? "absent (anonymous fallback enabled)" : "configured"}.`
+                  : authMissing
+                    ? "Optional GitHub Discussions authentication is missing; public REST GitHub remains available."
+                    : "The GitHub developer source family is disabled by configuration.",
+              },
+            ]
+          : []),
+      ],
+      liveProbePerformed: false,
+      paidRequestConsumed: false,
+      suggestedFixes: fixes(state, capability.adapterId),
+    });
+  });
 }
 
 function hiringAdapters(): Map<string, HiringProviderAdapter> {
@@ -732,6 +754,151 @@ async function liveCommunityChecks(input: {
   return results;
 }
 
+function githubDoctorState(error: unknown): ProviderHealthState {
+  if (!(error instanceof GitHubDeveloperError)) return "network_blocked";
+  if (error.code === "GITHUB_RATE_LIMITED") return "rate_limited";
+  if (error.code === "GITHUB_SECONDARY_RATE_LIMITED") return "rate_limited";
+  if (error.code === "GITHUB_AUTH_INVALID" || error.code === "GITHUB_AUTH_FORBIDDEN")
+    return "auth_failed";
+  if (error.code === "GITHUB_AUTH_MISSING" || error.code === "GITHUB_DISCUSSIONS_AUTH_MISSING")
+    return "auth_missing";
+  if (error.code === "GITHUB_SCHEMA_DRIFT") return "schema_drift";
+  if (error.code === "GITHUB_TIMEOUT") return "timeout";
+  return "network_blocked";
+}
+
+async function liveDeveloperChecks(input: {
+  environment: NodeJS.ProcessEnv;
+  fetchImplementation?: typeof fetch;
+  now?: () => number;
+  delay?: (milliseconds: number) => Promise<void>;
+}): Promise<ProviderDoctorResultV1[]> {
+  const configuration = parseSourceAdapterConfiguration(input.environment);
+  const registry = new SourceAdapterRegistry();
+  const capabilities = registry.listByFamily("developer");
+  if (!configuration.github.enabled) {
+    return capabilities.map((capability) =>
+      configuredResult({
+        providerId: capability.adapterId,
+        configured: false,
+        state: "unconfigured",
+        safeMessage: "GitHub developer intelligence is disabled by configuration.",
+      }),
+    );
+  }
+  const api = new GitHubApiClient(configuration.github, {
+    ...(input.fetchImplementation === undefined
+      ? {}
+      : { fetchImplementation: input.fetchImplementation }),
+    ...(input.now === undefined ? {} : { now: input.now }),
+    ...(input.delay === undefined ? {} : { delay: input.delay }),
+  });
+  const started = input.now?.() ?? Date.now();
+  try {
+    await api.rateLimit();
+    const repository = await api.getRepository("microsoft/TypeScript");
+    if (
+      repository.private ||
+      (repository.visibility !== undefined && repository.visibility !== "public")
+    ) {
+      throw new GitHubDeveloperError(
+        "GITHUB_PRIVATE_RESOURCE_REJECTED",
+        "Provider Doctor received a non-public repository and rejected it.",
+      );
+    }
+    const snapshots = api.rateLimitSnapshots();
+    const lowAnonymous =
+      api.accessMode === "anonymous" &&
+      snapshots.some((snapshot) => snapshot.remaining !== undefined && snapshot.remaining <= 2);
+    return capabilities.map((capability) => {
+      if (capability.adapterId === "github_discussions_graphql") {
+        const authMissing = configuration.github.token === undefined;
+        const enabled = configuration.github.discussionsEnabled;
+        return ProviderDoctorResultV1Schema.parse({
+          providerId: capability.adapterId,
+          configured: enabled && !authMissing,
+          available: enabled && !authMissing,
+          healthState: authMissing ? "auth_missing" : enabled ? "healthy" : "unconfigured",
+          checks: [
+            {
+              id: "discussion_configuration",
+              passed: enabled && !authMissing,
+              safeMessage: authMissing
+                ? "GitHub Discussions needs configured authenticated-free access; REST developer intelligence remains available."
+                : enabled
+                  ? "GitHub Discussions is enabled with token presence confirmed without exposing its value."
+                  : "GitHub Discussions is disabled by default.",
+            },
+          ],
+          liveProbePerformed: false,
+          paidRequestConsumed: false,
+          suggestedFixes: authMissing ? fixes("auth_missing", capability.adapterId) : [],
+        });
+      }
+      return ProviderDoctorResultV1Schema.parse({
+        providerId: capability.adapterId,
+        configured: true,
+        available: true,
+        reachable: true,
+        healthState: lowAnonymous ? "degraded" : "healthy",
+        checks: [
+          {
+            id: "github_public_rest_probe",
+            passed: true,
+            safeMessage: `Public GitHub REST is reachable in ${api.accessMode} mode; the known public repository remained public-only.`,
+          },
+          {
+            id: "github_rate_limit_headers",
+            passed: snapshots.length > 0,
+            safeMessage:
+              snapshots.length > 0
+                ? "GitHub rate-limit headers were observed without persisting authorization material."
+                : "No GitHub rate-limit header snapshot was observed.",
+          },
+        ],
+        liveProbePerformed: true,
+        paidRequestConsumed: false,
+        latencyMs: Math.max(0, (input.now?.() ?? Date.now()) - started),
+        suggestedFixes: lowAnonymous
+          ? ["Use smaller anonymous budgets or configure optional Project A GitHub authentication."]
+          : [],
+      });
+    });
+  } catch (error) {
+    const state = githubDoctorState(error);
+    return capabilities.map((capability) =>
+      ProviderDoctorResultV1Schema.parse({
+        providerId: capability.adapterId,
+        configured:
+          capability.adapterId !== "github_discussions_graphql" ||
+          configuration.github.token !== undefined,
+        available: false,
+        reachable: false,
+        healthState:
+          capability.adapterId === "github_discussions_graphql" &&
+          configuration.github.token === undefined
+            ? "auth_missing"
+            : state,
+        checks: [
+          {
+            id: "github_public_rest_probe",
+            passed: false,
+            safeMessage: "The bounded public GitHub probe did not complete successfully.",
+          },
+        ],
+        liveProbePerformed: capability.adapterId !== "github_discussions_graphql",
+        paidRequestConsumed: false,
+        latencyMs: Math.max(0, (input.now?.() ?? Date.now()) - started),
+        safeError:
+          error instanceof GitHubDeveloperError
+            ? `${error.code}: ${error.message}`
+            : "GITHUB_HTTP_ERROR: public GitHub probe failed.",
+        suggestedFixes: fixes(state, capability.adapterId),
+      }),
+    );
+  }
+}
+
 async function liveCheck(input: {
   providerId: string;
   configured: boolean;
@@ -1062,6 +1229,16 @@ export async function runProviderDoctor(input: {
         ? {}
         : { fetchImplementation: input.dependencies.fetchImplementation }),
       nowIso: input.dependencies?.nowIso ?? (() => new Date().toISOString()),
+    })),
+  );
+  providers.push(
+    ...(await liveDeveloperChecks({
+      environment: input.environment,
+      ...(input.dependencies?.fetchImplementation === undefined
+        ? {}
+        : { fetchImplementation: input.dependencies.fetchImplementation }),
+      ...(input.dependencies?.now === undefined ? {} : { now: input.dependencies.now }),
+      ...(input.dependencies?.delay === undefined ? {} : { delay: input.dependencies.delay }),
     })),
   );
   return report({ args: input.args, providers, generatedAt });

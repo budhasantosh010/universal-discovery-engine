@@ -1,10 +1,10 @@
 # Universal Discovery Engine
 
-## Current milestone: C1-J.2 Reddit keyless community intelligence
+## Current milestone: C1-J.3 GitHub developer intelligence
 
-The engine now has two opt-in, read-only source families: `hiring` from C1-J.0/C1-J.1 and `community` from C1-J.2. Hiring retains the published Greenhouse/Ashby/Lever/Workable/optional SmartRecruiters/JSON-LD/generic-careers flow. Community adds bounded public Reddit RSS discovery, Shreddit listing/comment enrichment when available, Arctic Shift score backfill, deterministic relevance/drill rules, thread/comment manifests, community context, cautious signals, and zero-paid-use telemetry.
+The engine now has three opt-in, read-only source families: `hiring` from C1-J.0/C1-J.1, `community` from C1-J.2, and `developer` from C1-J.3. Developer intelligence adds bounded public GitHub repository, issue, pull-request, conversation/review-comment, published-release, optional authenticated Discussions, rate-limit, and deterministic developer-signal handling through the same standalone source-adapter boundary.
 
-Source adapters remain disabled by default. C1-J.2 uses no Reddit OAuth, login, cookies, private-community access, paid Reddit API, account mutation, browser automation, or challenge bypass. All Reddit text is treated as untrusted public content, and community signals do not establish budget, buyer identity, authority, purchase intent, representativeness, or market size.
+Source adapters remain disabled by default. C1-J.3 keeps GitHub public-only and read-only: no private repository ingestion, GitHub writes, clone/archive/source-code retrieval, release-asset downloads, code execution, developer identity/contact enrichment, or outreach. Optional Project A authentication only increases the available free request budget and never widens the public-only product boundary. All GitHub text is untrusted public content, and developer signals do not establish budget, buyer identity, authority, purchase intent, representativeness, or market size.
 
 Provider-independent discovery infrastructure that compiles `discovery_request.v1`, plans searches, routes replaceable providers, normalizes and deduplicates results, reports coverage honestly, and writes validated `search_results.v2` artifacts.
 
@@ -52,7 +52,10 @@ Source-adapter mode
 Source families when selected
 - hiring
 - community
+- developer
 - hiring,community
+- community,developer
+- hiring,community,developer
 ```
 
 Defaults remain deterministic and network-free:
@@ -97,7 +100,7 @@ pnpm install
 pnpm check
 ```
 
-Ordinary tests never make network requests. Node.js 24+ and pnpm 9.15.9 are required. The required live Reddit mission is separately gated with `RUN_LIVE_REDDIT_TESTS=1 pnpm test:live:reddit`; independent route diagnostics use `RUN_LIVE_REDDIT_TESTS=1 pnpm test:live:reddit:routes` so they do not burst the same public origin immediately before the mission.
+Ordinary tests never make network requests. Node.js 24+ and pnpm 9.15.9 are required. Reddit live verification remains separately gated. C1-J.3 GitHub live verification uses `RUN_LIVE_GITHUB_TESTS=1 pnpm test:live:github`; it defaults to a safe public technical repository/query and may use an already-configured Project A `DISCOVERY_GITHUB_TOKEN` without ever printing or forwarding it.
 
 ## Reddit keyless community intelligence
 
@@ -116,6 +119,23 @@ pnpm discover examples/video-editing-live.json \
 ```
 
 Community output includes a deterministic source plan, thread manifest/context, individual thread artifacts, comment-collection manifest/context, individual selected comment collections, deterministic community signals, and community telemetry. See `docs/C1_J2_REDDIT_KEYLESS_COMMUNITY_INTELLIGENCE.md`.
+
+## GitHub developer intelligence
+
+```bash
+pnpm discover examples/video-editing-live.json \
+  --provider-mode live_search \
+  --provider-policy free_only \
+  --source-adapter-mode selected_sources \
+  --source-families developer \
+  --github-depth default \
+  --github-max-queries 4 \
+  --github-max-repositories 8 \
+  --github-max-thread-drill 5 \
+  --output outputs/live/developer.search-results.v2.json
+```
+
+Developer output includes `developer_source_plan.v1`, `developer_repository_collection.v1`, universal `thread.v1` and `comment_collection.v1` files with developer manifests/metadata, `developer_signals.v1`, and `developer_source_run_telemetry.v1`. GitHub credentials are Project-A-only configuration; there is no token CLI flag and automatic `gh auth token` discovery is not used. See `docs/C1_J3_GITHUB_DEVELOPER_INTELLIGENCE.md`.
 
 ## Search-only commands
 

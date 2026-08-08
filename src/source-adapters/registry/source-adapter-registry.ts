@@ -3,7 +3,7 @@ import {
   type SourceAdapterCapabilityV1,
 } from "../contracts/universal.js";
 
-export const SOURCE_ADAPTER_REGISTRY_VERSION = "c1-j2.0";
+export const SOURCE_ADAPTER_REGISTRY_VERSION = "c1-j3.0";
 
 const capabilities: SourceAdapterCapabilityV1[] = [
   {
@@ -217,6 +217,55 @@ const capabilities: SourceAdapterCapabilityV1[] = [
     doctorChecks: ["registration", "archive_schema", "pace_policy", "cache_bound"],
     limitations: [
       "Archive engagement is a point-in-time snapshot, may be stale, and never overrides live Reddit engagement.",
+    ],
+  },
+  ...[
+    ["github_repository_search", "public_repository_search", false, true],
+    ["github_issue_pr_search", "public_issue_pr_search", true, true],
+    ["github_repository_metadata", "public_repository_metadata", false, true],
+    ["github_issue_detail", "public_issue_detail", false, true],
+    ["github_pull_request_detail", "public_pull_request_detail", false, true],
+    ["github_issue_comments", "public_issue_comments", false, true],
+    ["github_pr_review_comments", "public_pr_review_comments", false, true],
+    ["github_pr_reviews", "public_pr_reviews", false, true],
+    ["github_releases", "public_release_metadata", true, true],
+  ].map(([adapterId, searchMethod, temporal, engagement]) => ({
+    adapterId: adapterId as string,
+    adapterVersion: "1.0.0",
+    sourceFamily: "developer" as const,
+    accessCategory: "keyless_free" as const,
+    sourceZones: ["developer", "general_web"],
+    searchMethods: [searchMethod as string],
+    supportsTemporalFilter: temporal as boolean,
+    supportsPagination: true,
+    supportsDetailEnrichment: true,
+    supportsEngagement: engagement as boolean,
+    authentication: { required: false, configurationKeys: [] },
+    limits: { maximumRequestsPerTarget: 100, maximumPagesPerTarget: 1, maximumItemsPerTarget: 100 },
+    riskLevel: "low" as const,
+    doctorChecks: ["registration", "public_only", "rate_limits", "response_schema", "read_only"],
+    limitations: [
+      "Only public GitHub resources are accepted; optional configured authentication increases rate budget but never authorizes private-resource ingestion.",
+      "The adapter family is read-only and never clones repositories, executes code, or writes to GitHub.",
+    ],
+  })),
+  {
+    adapterId: "github_discussions_graphql",
+    adapterVersion: "1.0.0",
+    sourceFamily: "developer",
+    accessCategory: "authenticated_free",
+    sourceZones: ["developer"],
+    searchMethods: ["public_discussions_graphql"],
+    supportsTemporalFilter: true,
+    supportsPagination: false,
+    supportsDetailEnrichment: true,
+    supportsEngagement: true,
+    authentication: { required: true, configurationKeys: ["DISCOVERY_GITHUB_TOKEN"] },
+    limits: { maximumRequestsPerTarget: 1, maximumPagesPerTarget: 1, maximumItemsPerTarget: 10 },
+    riskLevel: "medium",
+    doctorChecks: ["registration", "secret_presence", "public_only", "read_only_graphql"],
+    limitations: [
+      "Optional and disabled by default; missing authentication never blocks REST developer intelligence.",
     ],
   },
 ];

@@ -23,6 +23,14 @@ export function formatDiscoverySummary(
     jobCollectionPath?: string;
     hiringSignalsPath?: string;
     sourceAdapterTelemetryPath?: string;
+    developerSourcePlanPath?: string;
+    developerRepositoryCollectionPath?: string;
+    developerThreadManifestPath?: string;
+    developerThreadMetadataPath?: string;
+    developerCommentManifestPath?: string;
+    developerCommentMetadataPath?: string;
+    developerSignalsPath?: string;
+    developerSourceTelemetryPath?: string;
   } = {},
 ): string {
   const artifact = result.artifact;
@@ -75,5 +83,29 @@ export function formatDiscoverySummary(
     ...(options.sourceAdapterTelemetryPath === undefined
       ? []
       : [`source adapter telemetry path: ${options.sourceAdapterTelemetryPath}`]),
+    ...(options.developerSourcePlanPath === undefined
+      ? []
+      : [`developer source plan path: ${options.developerSourcePlanPath}`]),
+    ...(options.developerRepositoryCollectionPath === undefined
+      ? []
+      : [`developer repository collection path: ${options.developerRepositoryCollectionPath}`]),
+    ...(options.developerThreadManifestPath === undefined
+      ? []
+      : [`developer thread manifest path: ${options.developerThreadManifestPath}`]),
+    ...(options.developerThreadMetadataPath === undefined
+      ? []
+      : [`developer thread metadata path: ${options.developerThreadMetadataPath}`]),
+    ...(options.developerCommentManifestPath === undefined
+      ? []
+      : [`developer comment manifest path: ${options.developerCommentManifestPath}`]),
+    ...(options.developerCommentMetadataPath === undefined
+      ? []
+      : [`developer comment metadata path: ${options.developerCommentMetadataPath}`]),
+    ...(options.developerSignalsPath === undefined
+      ? []
+      : [`developer signals path: ${options.developerSignalsPath}`]),
+    ...(options.developerSourceTelemetryPath === undefined
+      ? []
+      : [`developer source telemetry path: ${options.developerSourceTelemetryPath}`]),
   ].join("\n");
 }

@@ -58,7 +58,7 @@ describe("source-adapter configuration and registry", () => {
 
   it("registers every hiring adapter and keeps SmartRecruiters authenticated-free", () => {
     const registry = new SourceAdapterRegistry();
-    expect(SOURCE_ADAPTER_REGISTRY_VERSION).toMatch(/^c1-j2/u);
+    expect(SOURCE_ADAPTER_REGISTRY_VERSION).toMatch(/^c1-j3/u);
     expect(registry.listByFamily("hiring")).toHaveLength(7);
     expect(registry.get("greenhouse_public_jobs")?.accessCategory).toBe("keyless_free");
     expect(registry.get("smartrecruiters_posting_api")?.accessCategory).toBe("authenticated_free");

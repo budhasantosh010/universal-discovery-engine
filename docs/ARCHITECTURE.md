@@ -199,3 +199,28 @@ The parser stage owns bounded Markdown, sections, tables, safe links, footnotes,
 Document input and temporary sidecars remain inside project-owned ignored output storage. Worker commands use fixed argument arrays without a shell. Provider secrets and complete environment state are not forwarded. Timeout or cancellation terminates the complete worker process tree. Input and asset bytes are discarded after conversion.
 
 See `docs/C1_I5_UNIVERSAL_CONTENT_PARSING.md` for the complete contract and security boundary.
+
+## C1-J.3 GitHub developer source boundary
+
+C1-J.3 adds `developer` beside the existing `hiring` and `community` source families. It remains downstream of the frozen `search_results.v2` boundary and does not alter the frozen discovery request/search/extraction/structured/hiring/Reddit contracts.
+
+```text
+search_results.v2
+→ developer_source_plan.v1
+→ public GitHub repository verification
+→ developer_repository_collection.v1
+→ universal thread.v1 + developer thread manifest/metadata
+→ bounded issue/PR/Discussion drill
+→ universal comment_collection.v1 + developer comment manifest/metadata
+→ bounded public release metadata
+→ developer_signals.v1
+→ developer_source_run_telemetry.v1
+```
+
+Project A owns GitHub network access and optional authentication. Search syntax is engine-owned after reserved-qualifier sanitation. Global and repository-scoped search inject public-only constraints, and every candidate repository is independently verified `private=false` and public before persistence or drill. A token can change only request budget, never resource visibility accepted by the product.
+
+The GitHub client reuses the existing bounded HTTP primitive, restricts requests to `api.github.com`, serializes requests by default, records safe core/search/graphql rate-limit snapshots, respects at most one bounded `Retry-After`/reset wait, and stops a limited lane without discarding already valid artifacts. REST access is GET-only; the optional Discussions endpoint uses a GraphQL read query and never a mutation.
+
+Universal threads/comments remain untrusted public content. GitHub author handles and author-association values remain source attribution only. Repository popularity, reactions, comment counts, release activity, maintainer participation, and deterministic developer signals are evidence observations—not buyer identity, employment identity, contact identity, budget, purchase intent, representative demand, or growth claims.
+
+C1-J.3 does not clone repositories, fetch source files/diffs/patches, download release assets, execute repository code, use private repositories, write to GitHub, enrich developers, contact authors, or start monitoring/later source families. See `docs/C1_J3_GITHUB_DEVELOPER_INTELLIGENCE.md`.
