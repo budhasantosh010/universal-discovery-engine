@@ -6,11 +6,21 @@ import {
   type GitHubAccessMode,
   type GitHubDepth,
 } from "../contracts/developer.js";
+import { SpecializedModeSchema, type SpecializedMode } from "../contracts/specialized.js";
+import { VideoDepthSchema, type VideoDepth } from "../contracts/video.js";
 export type { GitHubAccessMode, GitHubDepth } from "../contracts/developer.js";
+export type { SpecializedMode } from "../contracts/specialized.js";
+export type { VideoDepth } from "../contracts/video.js";
 
 export const SourceAdapterModeSchema = z.enum(["none", "selected_sources"]);
 export type SourceAdapterMode = z.infer<typeof SourceAdapterModeSchema>;
-export const ExecutableSourceFamilySchema = z.enum(["hiring", "community", "developer"]);
+export const ExecutableSourceFamilySchema = z.enum([
+  "hiring",
+  "community",
+  "developer",
+  "video",
+  "specialized",
+]);
 export type ExecutableSourceFamily = z.infer<typeof ExecutableSourceFamilySchema>;
 export const RedditDepthSchema = z.enum(["quick", "default", "deep"]);
 export type RedditDepth = z.infer<typeof RedditDepthSchema>;
@@ -92,6 +102,63 @@ export interface SourceAdapterConfiguration {
     discussionsEnabled: boolean;
     publicOnly: boolean;
     allowGhCliToken: boolean;
+  };
+  youtube: {
+    enabled: boolean;
+    depth: VideoDepth;
+    maximumQueries: number;
+    searchResultsQuick: number;
+    searchResultsDefault: number;
+    searchResultsDeep: number;
+    maximumMetadataDetails: number;
+    transcriptDrillQuick: number;
+    transcriptDrillDefault: number;
+    transcriptDrillDeep: number;
+    commentsEnabled: boolean;
+    maximumCommentVideos: number;
+    maximumCommentsPerVideo: number;
+    maximumCommentsTotal: number;
+    searchTimeoutMs: number;
+    metadataTimeoutMs: number;
+    transcriptTimeoutMs: number;
+    commentTimeoutMs: number;
+    maximumStdoutBytes: number;
+    maximumStderrBytes: number;
+    maximumDescriptionCharacters: number;
+    maximumTranscriptCharacters: number;
+    maximumTranscriptSegments: number;
+    subtitleLanguages: string[];
+    contentSafetyFilter: boolean;
+  };
+  specialized: {
+    enabled: boolean;
+    mode: SpecializedMode;
+    dynamicDiscovery: boolean;
+    maximumPacks: number;
+    maximumDiscoveryQueries: number;
+    maximumCandidates: number;
+    maximumSelectedSources: number;
+    maximumSiteQueriesPerSource: number;
+    maximumPagesPerSource: number;
+    maximumFeedItemsPerSource: number;
+    coverageThreshold: number;
+    sourceScoreThreshold: number;
+    maximumTotalPages: number;
+    requestTimeoutMs: number;
+    maximumResponseBytes: number;
+    maximumSummaryCharacters: number;
+    registryPath?: string;
+    arxivEnabled: boolean;
+    arxivMaximumResults: number;
+    arxivMaximumTotalResults: number;
+    arxivRequestDelayMs: number;
+    arxivPdfDrillQuick: number;
+    arxivPdfDrillDefault: number;
+    arxivPdfDrillDeep: number;
+    techmemeEnabled: boolean;
+    diggEnabled: boolean;
+    maximumExternalStdoutBytes: number;
+    maximumExternalStderrBytes: number;
   };
   smartRecruiters: {
     apiKey?: string;
@@ -195,6 +262,70 @@ function githubDepth(raw: string | undefined): GitHubDepth {
     "GITHUB_DEPTH_INVALID",
     "DISCOVERY_GITHUB_DEPTH must be quick, default, or deep.",
   );
+}
+
+function videoDepth(raw: string | undefined): VideoDepth {
+  const parsed = VideoDepthSchema.safeParse(raw ?? "default");
+  if (parsed.success) return parsed.data;
+  throw new SourceAdapterConfigurationError(
+    "YOUTUBE_DEPTH_INVALID",
+    "DISCOVERY_YOUTUBE_DEPTH must be quick, default, or deep.",
+  );
+}
+
+function specializedMode(raw: string | undefined): SpecializedMode {
+  const parsed = SpecializedModeSchema.safeParse(raw ?? "auto");
+  if (parsed.success) return parsed.data;
+  throw new SourceAdapterConfigurationError(
+    "SPECIALIZED_MODE_INVALID",
+    "DISCOVERY_SPECIALIZED_MODE must be auto, known_only, or dynamic_only.",
+  );
+}
+
+function specializedRatio(
+  environment: Readonly<Record<string, string | undefined>>,
+  key: string,
+  fallback: number,
+): number {
+  const parsed = Number(value(environment, key) ?? String(fallback));
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+    throw new SourceAdapterConfigurationError(
+      "SPECIALIZED_SCORE_THRESHOLD_INVALID",
+      `${key} must be a number from 0 to 1.`,
+    );
+  }
+  return parsed;
+}
+
+function stringList(
+  environment: Readonly<Record<string, string | undefined>>,
+  key: string,
+  fallback: string[],
+  maximumItems: number,
+): string[] {
+  const raw = value(environment, key);
+  const values =
+    raw === undefined
+      ? fallback
+      : [
+          ...new Set(
+            raw
+              .split(",")
+              .map((entry) => entry.trim())
+              .filter(Boolean),
+          ),
+        ];
+  if (
+    values.length === 0 ||
+    values.length > maximumItems ||
+    values.some((entry) => entry.length > 100)
+  ) {
+    throw new SourceAdapterConfigurationError(
+      "YOUTUBE_SUBTITLE_LANGUAGE_INVALID",
+      `${key} must contain 1 to ${String(maximumItems)} comma-separated language tags.`,
+    );
+  }
+  return values;
 }
 
 function githubMode(raw: string | undefined): GitHubAccessMode {
@@ -468,6 +599,7 @@ export function parseSourceAdapterConfiguration(
     );
   }
   const smartRecruitersApiKey = value(environment, "DISCOVERY_SMARTRECRUITERS_API_KEY");
+  const specializedRegistryPath = value(environment, "DISCOVERY_SPECIALIZED_SOURCE_REGISTRY_PATH");
 
   return {
     mode,
@@ -815,6 +947,353 @@ export function parseSourceAdapterConfiguration(
       publicOnly: githubPublicOnly,
       allowGhCliToken: githubAllowGhCliToken,
     },
+    youtube: {
+      enabled: booleanValue(environment, "DISCOVERY_YOUTUBE_ENABLED", true),
+      depth: videoDepth(value(environment, "DISCOVERY_YOUTUBE_DEPTH")),
+      maximumQueries: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_MAX_QUERIES",
+        fallback: 4,
+        minimum: 1,
+        maximum: 8,
+        code: "YOUTUBE_QUERY_BUDGET_INVALID",
+      }),
+      searchResultsQuick: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_SEARCH_RESULTS_QUICK",
+        fallback: 15,
+        minimum: 1,
+        maximum: 100,
+        code: "YOUTUBE_SEARCH_BUDGET_INVALID",
+      }),
+      searchResultsDefault: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_SEARCH_RESULTS_DEFAULT",
+        fallback: 30,
+        minimum: 1,
+        maximum: 100,
+        code: "YOUTUBE_SEARCH_BUDGET_INVALID",
+      }),
+      searchResultsDeep: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_SEARCH_RESULTS_DEEP",
+        fallback: 50,
+        minimum: 1,
+        maximum: 100,
+        code: "YOUTUBE_SEARCH_BUDGET_INVALID",
+      }),
+      maximumMetadataDetails: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_MAX_METADATA_DETAILS",
+        fallback: 15,
+        minimum: 1,
+        maximum: 50,
+        code: "YOUTUBE_METADATA_BUDGET_INVALID",
+      }),
+      transcriptDrillQuick: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_TRANSCRIPT_DRILL_QUICK",
+        fallback: 3,
+        minimum: 0,
+        maximum: 20,
+        code: "YOUTUBE_TRANSCRIPT_BUDGET_INVALID",
+      }),
+      transcriptDrillDefault: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_TRANSCRIPT_DRILL_DEFAULT",
+        fallback: 5,
+        minimum: 0,
+        maximum: 20,
+        code: "YOUTUBE_TRANSCRIPT_BUDGET_INVALID",
+      }),
+      transcriptDrillDeep: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_TRANSCRIPT_DRILL_DEEP",
+        fallback: 8,
+        minimum: 0,
+        maximum: 20,
+        code: "YOUTUBE_TRANSCRIPT_BUDGET_INVALID",
+      }),
+      commentsEnabled: booleanValue(environment, "DISCOVERY_YOUTUBE_COMMENTS_ENABLED", true),
+      maximumCommentVideos: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_MAX_COMMENT_VIDEOS",
+        fallback: 3,
+        minimum: 0,
+        maximum: 20,
+        code: "YOUTUBE_COMMENT_BUDGET_INVALID",
+      }),
+      maximumCommentsPerVideo: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_MAX_COMMENTS_PER_VIDEO",
+        fallback: 20,
+        minimum: 0,
+        maximum: 100,
+        code: "YOUTUBE_COMMENT_BUDGET_INVALID",
+      }),
+      maximumCommentsTotal: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_MAX_COMMENTS_TOTAL",
+        fallback: 60,
+        minimum: 0,
+        maximum: 200,
+        code: "YOUTUBE_COMMENT_BUDGET_INVALID",
+      }),
+      searchTimeoutMs: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_SEARCH_TIMEOUT_MS",
+        fallback: 90_000,
+        minimum: 1_000,
+        maximum: 180_000,
+        code: "YOUTUBE_TIMEOUT_INVALID",
+      }),
+      metadataTimeoutMs: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_METADATA_TIMEOUT_MS",
+        fallback: 30_000,
+        minimum: 1_000,
+        maximum: 120_000,
+        code: "YOUTUBE_TIMEOUT_INVALID",
+      }),
+      transcriptTimeoutMs: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_TRANSCRIPT_TIMEOUT_MS",
+        fallback: 30_000,
+        minimum: 1_000,
+        maximum: 120_000,
+        code: "YOUTUBE_TIMEOUT_INVALID",
+      }),
+      commentTimeoutMs: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_COMMENT_TIMEOUT_MS",
+        fallback: 45_000,
+        minimum: 1_000,
+        maximum: 180_000,
+        code: "YOUTUBE_TIMEOUT_INVALID",
+      }),
+      maximumStdoutBytes: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_MAX_STDOUT_BYTES",
+        fallback: 8_388_608,
+        minimum: 65_536,
+        maximum: 33_554_432,
+        code: "YOUTUBE_OUTPUT_LIMIT_INVALID",
+      }),
+      maximumStderrBytes: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_MAX_STDERR_BYTES",
+        fallback: 2_097_152,
+        minimum: 65_536,
+        maximum: 8_388_608,
+        code: "YOUTUBE_OUTPUT_LIMIT_INVALID",
+      }),
+      maximumDescriptionCharacters: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_MAX_DESCRIPTION_CHARACTERS",
+        fallback: 25_000,
+        minimum: 1_000,
+        maximum: 50_000,
+        code: "YOUTUBE_OUTPUT_LIMIT_INVALID",
+      }),
+      maximumTranscriptCharacters: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_MAX_TRANSCRIPT_CHARACTERS",
+        fallback: 150_000,
+        minimum: 10_000,
+        maximum: 300_000,
+        code: "YOUTUBE_TRANSCRIPT_BUDGET_INVALID",
+      }),
+      maximumTranscriptSegments: integer({
+        environment,
+        key: "DISCOVERY_YOUTUBE_MAX_TRANSCRIPT_SEGMENTS",
+        fallback: 5_000,
+        minimum: 100,
+        maximum: 10_000,
+        code: "YOUTUBE_TRANSCRIPT_BUDGET_INVALID",
+      }),
+      subtitleLanguages: stringList(
+        environment,
+        "DISCOVERY_YOUTUBE_SUBTITLE_LANGUAGES",
+        ["en"],
+        10,
+      ),
+      contentSafetyFilter: booleanValue(
+        environment,
+        "DISCOVERY_YOUTUBE_CONTENT_SAFETY_FILTER",
+        true,
+      ),
+    },
+    specialized: {
+      enabled: booleanValue(environment, "DISCOVERY_SPECIALIZED_ENABLED", true),
+      mode: specializedMode(value(environment, "DISCOVERY_SPECIALIZED_MODE")),
+      dynamicDiscovery: booleanValue(environment, "DISCOVERY_SPECIALIZED_DYNAMIC_DISCOVERY", true),
+      maximumPacks: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_PACKS",
+        fallback: 3,
+        minimum: 1,
+        maximum: 10,
+        code: "SPECIALIZED_BUDGET_INVALID",
+      }),
+      maximumDiscoveryQueries: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_DISCOVERY_QUERIES",
+        fallback: 6,
+        minimum: 0,
+        maximum: 10,
+        code: "SPECIALIZED_BUDGET_INVALID",
+      }),
+      maximumCandidates: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_CANDIDATES",
+        fallback: 30,
+        minimum: 1,
+        maximum: 100,
+        code: "SPECIALIZED_BUDGET_INVALID",
+      }),
+      maximumSelectedSources: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_SELECTED_SOURCES",
+        fallback: 8,
+        minimum: 1,
+        maximum: 30,
+        code: "SPECIALIZED_BUDGET_INVALID",
+      }),
+      maximumSiteQueriesPerSource: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_SITE_QUERIES_PER_SOURCE",
+        fallback: 2,
+        minimum: 1,
+        maximum: 5,
+        code: "SPECIALIZED_BUDGET_INVALID",
+      }),
+      maximumPagesPerSource: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_PAGES_PER_SOURCE",
+        fallback: 3,
+        minimum: 1,
+        maximum: 10,
+        code: "SPECIALIZED_BUDGET_INVALID",
+      }),
+      maximumFeedItemsPerSource: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_FEED_ITEMS_PER_SOURCE",
+        fallback: 20,
+        minimum: 1,
+        maximum: 100,
+        code: "SPECIALIZED_BUDGET_INVALID",
+      }),
+      coverageThreshold: specializedRatio(
+        environment,
+        "DISCOVERY_SPECIALIZED_COVERAGE_THRESHOLD",
+        0.65,
+      ),
+      sourceScoreThreshold: specializedRatio(
+        environment,
+        "DISCOVERY_SPECIALIZED_SOURCE_SCORE_THRESHOLD",
+        0.55,
+      ),
+      maximumTotalPages: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_TOTAL_PAGES",
+        fallback: 20,
+        minimum: 1,
+        maximum: 100,
+        code: "SPECIALIZED_BUDGET_INVALID",
+      }),
+      requestTimeoutMs: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_REQUEST_TIMEOUT_MS",
+        fallback: 20_000,
+        minimum: 1_000,
+        maximum: 120_000,
+        code: "SPECIALIZED_TIMEOUT_INVALID",
+      }),
+      maximumResponseBytes: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_RESPONSE_BYTES",
+        fallback: 2_097_152,
+        minimum: 65_536,
+        maximum: 10_485_760,
+        code: "SPECIALIZED_RESPONSE_LIMIT_INVALID",
+      }),
+      maximumSummaryCharacters: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_SUMMARY_CHARACTERS",
+        fallback: 10_000,
+        minimum: 1_000,
+        maximum: 50_000,
+        code: "SPECIALIZED_RESPONSE_LIMIT_INVALID",
+      }),
+      ...(specializedRegistryPath === undefined ? {} : { registryPath: specializedRegistryPath }),
+      arxivEnabled: booleanValue(environment, "DISCOVERY_SPECIALIZED_ARXIV_ENABLED", true),
+      arxivMaximumResults: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_ARXIV_MAX_RESULTS",
+        fallback: 30,
+        minimum: 1,
+        maximum: 50,
+        code: "SPECIALIZED_ARXIV_BUDGET_INVALID",
+      }),
+      arxivMaximumTotalResults: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_ARXIV_MAX_TOTAL_RESULTS",
+        fallback: 100,
+        minimum: 1,
+        maximum: 100,
+        code: "SPECIALIZED_ARXIV_BUDGET_INVALID",
+      }),
+      arxivRequestDelayMs: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_ARXIV_REQUEST_DELAY_MS",
+        fallback: 3_000,
+        minimum: 3_000,
+        maximum: 30_000,
+        code: "SPECIALIZED_ARXIV_PACING_INVALID",
+      }),
+      arxivPdfDrillQuick: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_ARXIV_PDF_DRILL_QUICK",
+        fallback: 0,
+        minimum: 0,
+        maximum: 3,
+        code: "SPECIALIZED_ARXIV_BUDGET_INVALID",
+      }),
+      arxivPdfDrillDefault: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_ARXIV_PDF_DRILL_DEFAULT",
+        fallback: 2,
+        minimum: 0,
+        maximum: 3,
+        code: "SPECIALIZED_ARXIV_BUDGET_INVALID",
+      }),
+      arxivPdfDrillDeep: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_ARXIV_PDF_DRILL_DEEP",
+        fallback: 3,
+        minimum: 0,
+        maximum: 3,
+        code: "SPECIALIZED_ARXIV_BUDGET_INVALID",
+      }),
+      techmemeEnabled: booleanValue(environment, "DISCOVERY_SPECIALIZED_TECHMEME_ENABLED", true),
+      diggEnabled: booleanValue(environment, "DISCOVERY_SPECIALIZED_DIGG_ENABLED", true),
+      maximumExternalStdoutBytes: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_EXTERNAL_STDOUT_BYTES",
+        fallback: 4_194_304,
+        minimum: 65_536,
+        maximum: 16_777_216,
+        code: "SPECIALIZED_OUTPUT_LIMIT_INVALID",
+      }),
+      maximumExternalStderrBytes: integer({
+        environment,
+        key: "DISCOVERY_SPECIALIZED_MAX_EXTERNAL_STDERR_BYTES",
+        fallback: 1_048_576,
+        minimum: 65_536,
+        maximum: 4_194_304,
+        code: "SPECIALIZED_OUTPUT_LIMIT_INVALID",
+      }),
+    },
     smartRecruiters: {
       ...(smartRecruitersApiKey === undefined ? {} : { apiKey: smartRecruitersApiKey }),
     },
@@ -835,6 +1314,12 @@ export function publicSourceAdapterConfigurationFingerprint(
           ...configuration.github,
           token: undefined,
           tokenConfigured: configuration.github.token !== undefined,
+        },
+        youtube: configuration.youtube,
+        specialized: {
+          ...configuration.specialized,
+          registryPath: undefined,
+          registryOverlayConfigured: configuration.specialized.registryPath !== undefined,
         },
         smartRecruitersConfigured: configuration.smartRecruiters.apiKey !== undefined,
       }),

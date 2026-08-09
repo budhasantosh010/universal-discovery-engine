@@ -31,6 +31,18 @@ export function formatDiscoverySummary(
     developerCommentMetadataPath?: string;
     developerSignalsPath?: string;
     developerSourceTelemetryPath?: string;
+    videoSourcePlanPath?: string;
+    videoCollectionPath?: string;
+    transcriptManifestPath?: string;
+    videoCommentManifestPath?: string;
+    videoSignalsPath?: string;
+    videoSourceTelemetryPath?: string;
+    specializedSourceContextPath?: string;
+    specializedSourceCandidatesPath?: string;
+    specializedSourcePlanPath?: string;
+    specializedFindingsPath?: string;
+    specializedSignalsPath?: string;
+    specializedSourceTelemetryPath?: string;
   } = {},
 ): string {
   const artifact = result.artifact;
@@ -107,5 +119,41 @@ export function formatDiscoverySummary(
     ...(options.developerSourceTelemetryPath === undefined
       ? []
       : [`developer source telemetry path: ${options.developerSourceTelemetryPath}`]),
+    ...(options.videoSourcePlanPath === undefined
+      ? []
+      : [`video source plan path: ${options.videoSourcePlanPath}`]),
+    ...(options.videoCollectionPath === undefined
+      ? []
+      : [`video collection path: ${options.videoCollectionPath}`]),
+    ...(options.transcriptManifestPath === undefined
+      ? []
+      : [`transcript manifest path: ${options.transcriptManifestPath}`]),
+    ...(options.videoCommentManifestPath === undefined
+      ? []
+      : [`video comment manifest path: ${options.videoCommentManifestPath}`]),
+    ...(options.videoSignalsPath === undefined
+      ? []
+      : [`video signals path: ${options.videoSignalsPath}`]),
+    ...(options.videoSourceTelemetryPath === undefined
+      ? []
+      : [`video source telemetry path: ${options.videoSourceTelemetryPath}`]),
+    ...(options.specializedSourceContextPath === undefined
+      ? []
+      : [`specialized source context path: ${options.specializedSourceContextPath}`]),
+    ...(options.specializedSourceCandidatesPath === undefined
+      ? []
+      : [`specialized source candidates path: ${options.specializedSourceCandidatesPath}`]),
+    ...(options.specializedSourcePlanPath === undefined
+      ? []
+      : [`specialized source plan path: ${options.specializedSourcePlanPath}`]),
+    ...(options.specializedFindingsPath === undefined
+      ? []
+      : [`specialized findings path: ${options.specializedFindingsPath}`]),
+    ...(options.specializedSignalsPath === undefined
+      ? []
+      : [`specialized signals path: ${options.specializedSignalsPath}`]),
+    ...(options.specializedSourceTelemetryPath === undefined
+      ? []
+      : [`specialized source telemetry path: ${options.specializedSourceTelemetryPath}`]),
   ].join("\n");
 }

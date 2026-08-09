@@ -40,16 +40,22 @@ import {
   runDiscovery,
 } from "../runner/index.js";
 import {
+  createSpecializedPublicFetcher,
   parseSourceAdapterConfiguration,
   runSelectedCommunitySourceAdapters,
   runSelectedDeveloperSourceAdapters,
   runSelectedHiringSourceAdapters,
+  runSelectedSpecializedSourceAdapters,
+  runSelectedVideoSourceAdapters,
   type CommunitySourceRunnerDependencies,
   type DeveloperSourceRunnerDependencies,
   type ExecutableSourceFamily,
   type GitHubDepth,
   type HiringSourceRunnerDependencies,
   type RedditDepth,
+  type SpecializedSourceRunnerDependencies,
+  type VideoDepth,
+  type VideoSourceRunnerDependencies,
   type SourceAdapterMode,
 } from "../source-adapters/index.js";
 import { sha256Hex } from "../extraction/contracts/artifact-identity.js";
@@ -187,6 +193,58 @@ export function developerOutputDirectory(outputPath: string): string {
   return join(dirname(resolve(outputPath)), "developer");
 }
 
+export function videoSourcePlanOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "video-source-plan.v1.json");
+}
+
+export function videoCollectionOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "video-collection.v1.json");
+}
+
+export function transcriptManifestOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "transcript-manifest.v1.json");
+}
+
+export function videoCommentManifestOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "video-comment-manifest.v1.json");
+}
+
+export function videoSignalsOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "video-signals.v1.json");
+}
+
+export function videoSourceTelemetryOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "video-source-run-telemetry.v1.json");
+}
+
+export function videoOutputDirectory(outputPath: string): string {
+  return join(dirname(resolve(outputPath)), "video");
+}
+
+export function specializedSourceContextOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "specialized-source-context.v1.json");
+}
+
+export function specializedSourceCandidatesOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "specialized-source-candidates.v1.json");
+}
+
+export function specializedSourcePlanOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "specialized-source-plan.v1.json");
+}
+
+export function specializedFindingsOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "specialized-findings.v1.json");
+}
+
+export function specializedSignalsOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "specialized-signals.v1.json");
+}
+
+export function specializedSourceTelemetryOutputPath(outputPath: string): string {
+  return companionOutputPath(outputPath, "specialized-source-run-telemetry.v1.json");
+}
+
 function liveRequest(input: unknown, policy: LiveProviderPolicy): DiscoveryRequestV1 {
   const request = DiscoveryRequestV1Schema.parse(input);
   return DiscoveryRequestV1Schema.parse({
@@ -221,9 +279,12 @@ export interface RunDiscoveryFromFileOptions {
   maximumGitHubQueries?: number;
   maximumGitHubRepositories?: number;
   maximumGitHubThreadDrill?: number;
+  youtubeDepth?: VideoDepth;
   sourceAdapterDependencies?: HiringSourceRunnerDependencies;
   communitySourceAdapterDependencies?: CommunitySourceRunnerDependencies;
   developerSourceAdapterDependencies?: DeveloperSourceRunnerDependencies;
+  videoSourceAdapterDependencies?: VideoSourceRunnerDependencies;
+  specializedSourceAdapterDependencies?: SpecializedSourceRunnerDependencies;
   environment?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
 }
@@ -324,6 +385,9 @@ export async function runDiscoveryFromFile(
           : {
               DISCOVERY_GITHUB_MAX_THREAD_DRILL_DEFAULT: String(options.maximumGitHubThreadDrill),
             }),
+    ...(options.youtubeDepth === undefined
+      ? {}
+      : { DISCOVERY_YOUTUBE_DEPTH: options.youtubeDepth }),
   };
   const sourceConfiguration = parseSourceAdapterConfiguration(
     sourceEnvironment,
@@ -516,6 +580,111 @@ export async function runDiscoveryFromFile(
       }
       return [...new Map(output.map((item) => [item.url, item])).values()];
     };
+  }
+
+  const specializedDependencies: SpecializedSourceRunnerDependencies = {
+    ...(options.specializedSourceAdapterDependencies ?? {}),
+  };
+  if (
+    sourceConfiguration.mode === "selected_sources" &&
+    sourceConfiguration.sourceFamilies.includes("specialized") &&
+    mode === "live_search"
+  ) {
+    if (specializedDependencies.search === undefined) {
+      specializedDependencies.search = async (query, maximumResults, signal) => {
+        const queryId = `specialized_query_${sha256Hex(`${result.artifact.requestId}\n${query}`)}`;
+        const maximum = Math.min(
+          Math.max(1, maximumResults),
+          configuration.budgets.maximumResultsPerProvider,
+        );
+        const plan = SearchExecutionPlanV1Schema.parse({
+          id: queryId,
+          requestId: result.artifact.requestId,
+          subproblemId: "specialized_source_discovery",
+          discoveryGoal: "source_mapping",
+          query,
+          sourceZone: "general_web",
+          searchMethod: "keyword_search",
+          signalIntent: "general_relevance",
+          searchDepth: "shallow",
+          providerPreference: request.providerPreference,
+          domainPackIds: [],
+          maximumResults: maximum,
+          stopPolicy: {
+            maximumQueries: 1,
+            maximumResults: maximum,
+            maximumExpansionDepth: 0,
+            maximumRuntimeMs: sourceConfiguration.specialized.requestTimeoutMs,
+            maximumPaidCredits: configuration.policy === "free_only" ? 0 : 1,
+          },
+          negative: false,
+        });
+        const route = routeProviders(plan, context.providers, configuration);
+        if (route.behavior === "policy") {
+          const executed = await executePolicyRoute({ plan, route, context, configuration });
+          additionalPolicyQueries.push(executed.trace);
+          return executed.results
+            .map(normalizeResult)
+            .slice(0, maximum)
+            .map((item) => ({
+              url: item.url,
+              title: item.title,
+              snippet: item.snippet,
+              ...(item.publishedAt === undefined ? {} : { publishedAt: item.publishedAt }),
+              ...(item.authorOrCompany === undefined
+                ? {}
+                : { authorOrCompany: item.authorOrCompany }),
+            }));
+        }
+        const output: Array<{
+          url: string;
+          title: string;
+          snippet?: string;
+          publishedAt?: string;
+          authorOrCompany?: string;
+        }> = [];
+        for (const provider of route.providers) {
+          assertProviderAllowedByPolicy(provider, configuration);
+          const batch = await executeSearchPlan({
+            executionId: context.idGenerator.next("execution"),
+            plan,
+            provider,
+            now: () => context.clock.now(),
+            ...(signal === undefined ? {} : { signal }),
+            ...(context.liveExecutions === undefined
+              ? {}
+              : { liveExecutions: context.liveExecutions }),
+          });
+          const normalized = batch.results.map(normalizeResult).slice(0, maximum);
+          output.push(
+            ...normalized.map((item) => ({
+              url: item.url,
+              title: item.title,
+              snippet: item.snippet,
+              ...(item.publishedAt === undefined ? {} : { publishedAt: item.publishedAt }),
+              ...(item.authorOrCompany === undefined
+                ? {}
+                : { authorOrCompany: item.authorOrCompany }),
+            })),
+          );
+          additionalPolicyQueries.push(
+            traceForDirectProvider({
+              queryId,
+              providerId: provider.id,
+              paid: provider.category === "paid",
+              success: batch.errors.length === 0,
+              acceptedResults: normalized.length,
+              ...(batch.errors[0]?.code === undefined ? {} : { failureCode: batch.errors[0].code }),
+            }),
+          );
+          if (route.behavior !== "fanout" && normalized.length > 0) break;
+        }
+        return [...new Map(output.map((item) => [item.url, item])).values()].slice(0, maximum);
+      };
+    }
+    if (specializedDependencies.fetcher === undefined) {
+      specializedDependencies.fetcher = createSpecializedPublicFetcher(extractionConfiguration);
+    }
   }
 
   let hiringSourceAdapterArtifacts:
@@ -725,6 +894,129 @@ export async function runDiscoveryFromFile(
     };
   }
 
+  let videoSourceAdapterArtifacts:
+    | {
+        videoSourcePlanPath: string;
+        videoCollectionPath: string;
+        transcriptManifestPath: string;
+        videoCommentManifestPath: string;
+        videoSignalsPath: string;
+        videoSourceTelemetryPath: string;
+        videoDirectory: string;
+        videoSourceAdapters: Awaited<ReturnType<typeof runSelectedVideoSourceAdapters>>;
+      }
+    | undefined;
+
+  if (
+    sourceConfiguration.mode === "selected_sources" &&
+    sourceConfiguration.sourceFamilies.includes("video")
+  ) {
+    const videoRequest = DiscoveryRequestV1Schema.parse({
+      ...request,
+      requestId: result.artifact.requestId,
+    });
+    const videoSourceAdapters = await runSelectedVideoSourceAdapters({
+      request: videoRequest,
+      sourceConfiguration,
+      ...(options.videoSourceAdapterDependencies === undefined
+        ? {}
+        : { dependencies: options.videoSourceAdapterDependencies }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    const videoSourcePlanPath = videoSourcePlanOutputPath(resolvedOutput);
+    const videoCollectionPath = videoCollectionOutputPath(resolvedOutput);
+    const transcriptManifestPath = transcriptManifestOutputPath(resolvedOutput);
+    const videoCommentManifestPath = videoCommentManifestOutputPath(resolvedOutput);
+    const videoSignalsPath = videoSignalsOutputPath(resolvedOutput);
+    const videoSourceTelemetryPath = videoSourceTelemetryOutputPath(resolvedOutput);
+    const videoDirectory = videoOutputDirectory(resolvedOutput);
+    await writeJsonAtomically(videoSourcePlanPath, videoSourceAdapters.plan);
+    await writeJsonAtomically(videoCollectionPath, videoSourceAdapters.collection);
+    await writeJsonAtomically(transcriptManifestPath, videoSourceAdapters.transcriptManifest);
+    await writeJsonAtomically(videoCommentManifestPath, videoSourceAdapters.commentManifest);
+    await writeJsonAtomically(videoSignalsPath, videoSourceAdapters.signals);
+    await writeJsonAtomically(videoSourceTelemetryPath, videoSourceAdapters.telemetry);
+    for (const transcript of videoSourceAdapters.transcripts) {
+      await writeJsonAtomically(
+        join(videoDirectory, "transcripts", `${transcript.artifactId}.transcript.v1.json`),
+        transcript,
+      );
+    }
+    for (const collection of videoSourceAdapters.commentCollections) {
+      await writeJsonAtomically(
+        join(
+          videoDirectory,
+          "comments",
+          `${collection.artifactId}.video_comment_collection.v1.json`,
+        ),
+        collection,
+      );
+    }
+    videoSourceAdapterArtifacts = {
+      videoSourcePlanPath,
+      videoCollectionPath,
+      transcriptManifestPath,
+      videoCommentManifestPath,
+      videoSignalsPath,
+      videoSourceTelemetryPath,
+      videoDirectory,
+      videoSourceAdapters,
+    };
+  }
+
+  let specializedSourceAdapterArtifacts:
+    | {
+        specializedSourceContextPath: string;
+        specializedSourceCandidatesPath: string;
+        specializedSourcePlanPath: string;
+        specializedFindingsPath: string;
+        specializedSignalsPath: string;
+        specializedSourceTelemetryPath: string;
+        specializedSourceAdapters: Awaited<ReturnType<typeof runSelectedSpecializedSourceAdapters>>;
+      }
+    | undefined;
+
+  if (
+    sourceConfiguration.mode === "selected_sources" &&
+    sourceConfiguration.sourceFamilies.includes("specialized")
+  ) {
+    const specializedRequest = DiscoveryRequestV1Schema.parse({
+      ...request,
+      requestId: result.artifact.requestId,
+    });
+    const specializedSourceAdapters = await runSelectedSpecializedSourceAdapters({
+      request: specializedRequest,
+      sourceConfiguration,
+      providerPolicy: configuration.policy,
+      dependencies: specializedDependencies,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    const specializedSourceContextPath = specializedSourceContextOutputPath(resolvedOutput);
+    const specializedSourceCandidatesPath = specializedSourceCandidatesOutputPath(resolvedOutput);
+    const specializedSourcePlanPath = specializedSourcePlanOutputPath(resolvedOutput);
+    const specializedFindingsPath = specializedFindingsOutputPath(resolvedOutput);
+    const specializedSignalsPath = specializedSignalsOutputPath(resolvedOutput);
+    const specializedSourceTelemetryPath = specializedSourceTelemetryOutputPath(resolvedOutput);
+    await writeJsonAtomically(specializedSourceContextPath, specializedSourceAdapters.context);
+    await writeJsonAtomically(
+      specializedSourceCandidatesPath,
+      specializedSourceAdapters.candidates,
+    );
+    await writeJsonAtomically(specializedSourcePlanPath, specializedSourceAdapters.plan);
+    await writeJsonAtomically(specializedFindingsPath, specializedSourceAdapters.findings);
+    await writeJsonAtomically(specializedSignalsPath, specializedSourceAdapters.signals);
+    await writeJsonAtomically(specializedSourceTelemetryPath, specializedSourceAdapters.telemetry);
+    specializedSourceAdapterArtifacts = {
+      specializedSourceContextPath,
+      specializedSourceCandidatesPath,
+      specializedSourcePlanPath,
+      specializedFindingsPath,
+      specializedSignalsPath,
+      specializedSourceTelemetryPath,
+      specializedSourceAdapters,
+    };
+  }
+
   let liveArtifacts:
     | {
         telemetryPath: string;
@@ -801,5 +1093,7 @@ export async function runDiscoveryFromFile(
     ...(hiringSourceAdapterArtifacts ?? {}),
     ...(communitySourceAdapterArtifacts ?? {}),
     ...(developerSourceAdapterArtifacts ?? {}),
+    ...(videoSourceAdapterArtifacts ?? {}),
+    ...(specializedSourceAdapterArtifacts ?? {}),
   };
 }

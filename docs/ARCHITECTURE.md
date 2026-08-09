@@ -223,4 +223,41 @@ The GitHub client reuses the existing bounded HTTP primitive, restricts requests
 
 Universal threads/comments remain untrusted public content. GitHub author handles and author-association values remain source attribution only. Repository popularity, reactions, comment counts, release activity, maintainer participation, and deterministic developer signals are evidence observations—not buyer identity, employment identity, contact identity, budget, purchase intent, representative demand, or growth claims.
 
-C1-J.3 does not clone repositories, fetch source files/diffs/patches, download release assets, execute repository code, use private repositories, write to GitHub, enrich developers, contact authors, or start monitoring/later source families. See `docs/C1_J3_GITHUB_DEVELOPER_INTELLIGENCE.md`.
+C1-J.3 does not clone repositories, fetch source files/diffs/patches, download release assets, execute repository code, use private repositories, write to GitHub, enrich developers, or contact authors. See `docs/C1_J3_GITHUB_DEVELOPER_INTELLIGENCE.md`.
+
+## C1-J.4 video intelligence
+
+```text
+discovery_request.v1
+→ video_source_plan.v1
+→ video_collection.v1
+→ transcript_manifest.v1 + frozen transcript.v1 files
+→ video_comment_manifest.v1 + bounded comments
+→ video_signals.v1
+→ video_source_run_telemetry.v1
+```
+
+Project A owns the yt-dlp process boundary. yt-dlp is an operator dependency, not a runtime-installed package. The adapter uses `shell:false`, fixed args, `--ignore-config`, `--no-cookies`, bounded stdout/stderr, timeouts/cancellation, complete process-tree termination, and temporary subtitle cleanup. No audio/video media is downloaded. See `docs/C1_J4_YOUTUBE_VIDEO_TRANSCRIPT_INTELLIGENCE.md`.
+
+## C1-J.5 universal specialized-source intelligence
+
+The fifth executable source family is `specialized`; there is no top-level `research` family.
+
+```text
+discovery_request.v1 (frozen)
+→ specialized_source_context.v1
+→ trusted pack/source registry + coverage
+→ optional bounded Provider-Router source discovery
+→ specialized_source_candidates.v1
+→ specialized_source_plan.v1
+→ allowlisted dedicated or trusted generic site/feed/page routes
+→ specialized_findings.v1
+→ specialized_signals.v1
+→ specialized_source_run_telemetry.v1
+```
+
+The specialized registry is data-only and canonically digested. Runtime candidates never acquire executable capability. Dedicated execution is restricted to an explicit adapter allowlist. Generic page access reuses the existing SSRF/robots/redirect/challenge pipeline. Downloaded content cannot create new fetch routes; trusted feed URLs must originate in validated registry/operator data and match the source registrable domain.
+
+Tech/AI is Pack #1 only: arXiv public Atom API, Techmeme public archive/generic fallback, and optional separately installed Digg CLI. Coverage and dynamic discovery are mission/signal-specific so unrelated industries are not forced through Tech/AI. See `docs/C1_J5_UNIVERSAL_SPECIALIZED_SOURCE_INTELLIGENCE.md`.
+
+C1-J.4/J.5 remain public, read-only, zero-paid evidence acquisition. They do not add buyer/contact identity enrichment, outreach, monitoring, arbitrary crawling, arbitrary executable adapters, runtime installs, challenge bypasses, or C1-JF/later behavior.

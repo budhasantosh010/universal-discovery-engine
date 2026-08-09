@@ -335,6 +335,26 @@ pnpm test:live:structured-content
 
 The structured suite proves safe HTML Markdown, a bounded public text PDF, local office-document conversion, OCR-required classification, temporary-byte cleanup, and a free-search-to-document attempt with zero paid usage. It never commits downloaded third-party documents or complete page text.
 
+## C1-J.4 / C1-J.5 source intelligence
+
+The executable source-family set is now:
+
+```text
+hiring | community | developer | video | specialized
+```
+
+`video` adds bounded public YouTube search, metadata, subtitles/transcripts, optional comments, deterministic video signals, and zero-paid telemetry. It uses a separately installed compatible yt-dlp through the hardened no-shell external-process helper and never downloads audio/video media or uses cookies. See `docs/C1_J4_YOUTUBE_VIDEO_TRANSCRIPT_INTELLIGENCE.md`.
+
+`specialized` is the universal specialist-source family. It keeps `discovery_request.v1` frozen, derives `specialized_source_context.v1`, selects versioned data-only source packs, measures coverage, and may perform bounded gap-driven dynamic source discovery through the existing Provider Router. Tech/AI is Pack #1, with public arXiv, Techmeme, and optional separately installed Digg CLI routes. There is deliberately no top-level `research` family. See `docs/C1_J5_UNIVERSAL_SPECIALIZED_SOURCE_INTELLIGENCE.md`.
+
+Live proofs:
+
+```powershell
+pnpm test:live:youtube
+pnpm test:live:specialized
+pnpm providers:doctor -- --live
+```
+
 ## Scope
 
-C1-I.5 includes bounded structure-preserving HTML and local parsing of selected PDFs, office/OpenDocument files, RTF, EPUB, and trusted CSV through an isolated AnyDoc worker. It excludes OCR implementation, paid document parsing, Crawl4AI, Firecrawl APIs, JavaScript/browser rendering, image/chart understanding, recursive crawling, outbound-link or attachment following, sitemaps, full-domain crawling, comments, transcripts, platform-specific adapters, contact enrichment, outreach, monitoring, proxy rotation, CAPTCHA solving, login automation, cookie extraction, or paywall bypass.
+The current Project A runtime includes provider-independent search, selected public-page extraction, universal structured/document parsing, public hiring, Reddit community, GitHub developer, YouTube video/transcript, and universal specialized-source intelligence. It still excludes OCR implementation, paid document parsing, Crawl4AI/Firecrawl APIs, browser/JavaScript rendering, recursive/full-domain crawling, arbitrary outbound-link or attachment following, media downloads, account automation, arbitrary executable adapters, runtime package installation, private-resource access, contact enrichment, outreach, monitoring, proxy rotation, CAPTCHA solving, login automation, cookie extraction, or paywall bypass. C1-JF and later milestones are not started.

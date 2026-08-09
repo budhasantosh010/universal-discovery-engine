@@ -19,7 +19,7 @@ export const SourceFamilyV1Schema = z.enum([
   "community",
   "developer",
   "video",
-  "research",
+  "specialized",
   "news",
   "reviews",
   "local_corpus",

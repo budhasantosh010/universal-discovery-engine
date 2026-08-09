@@ -285,3 +285,30 @@ pnpm test:live:github
 ```
 
 Optional live target controls are `DISCOVERY_TEST_GITHUB_REPOSITORY` and `DISCOVERY_TEST_GITHUB_QUERY`. See `docs/C1_J3_GITHUB_DEVELOPER_INTELLIGENCE.md`.
+
+## C1-J.4 YouTube
+
+YouTube is opt-in through `--source-families video`. Important controls include `DISCOVERY_YOUTUBE_ENABLED`, `DISCOVERY_YOUTUBE_DEPTH`, query/result/detail/transcript/comment budgets, subtitle languages, timeouts, and output limits. yt-dlp must already be installed and compatible; Project A never installs it. The adapter always ignores yt-dlp config files, uses no cookies, and performs metadata/text-only operations.
+
+```powershell
+pnpm discover <request.json> --provider-mode live_search --provider-policy free_only --source-adapter-mode selected_sources --source-families video --youtube-depth default --output outputs/live/video.search-results.v2.json
+pnpm test:live:youtube
+```
+
+See `docs/C1_J4_YOUTUBE_VIDEO_TRANSCRIPT_INTELLIGENCE.md`.
+
+## C1-J.5 universal specialized sources
+
+The source family name is `specialized`; `research` is not supported as a top-level source family. Important controls use the `DISCOVERY_SPECIALIZED_*` prefix, including mode (`auto`, `known_only`, `dynamic_only`), dynamic discovery, source/candidate/query/page budgets, coverage and source-score thresholds, optional local registry path, arXiv pacing/result/PDF-drill budgets, Techmeme enablement, Digg enablement, and external-process output limits.
+
+Tech/AI is Pack #1. arXiv and Techmeme are keyless public routes. Digg is optional and requires a separately installed compatible CLI; absence remains `dependency_missing` and never triggers installation.
+
+```powershell
+pnpm discover <request.json> --provider-mode live_search --provider-policy free_only --source-adapter-mode selected_sources --source-families specialized --output outputs/live/specialized.search-results.v2.json
+pnpm test:live:specialized
+pnpm providers:doctor -- --live
+```
+
+Dynamic site discovery is executed through the existing Provider Router and therefore obeys the selected provider policy. Under `free_only`, paid credits remain zero. Generic page/feed execution reuses the SSRF-safe public-fetch boundary; page-discovered URLs cannot become arbitrary follow-up routes.
+
+See `docs/C1_J5_UNIVERSAL_SPECIALIZED_SOURCE_INTELLIGENCE.md`.

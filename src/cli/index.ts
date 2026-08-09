@@ -76,6 +76,7 @@ export async function main(args: string[]): Promise<number> {
       ...(parsed.maximumGitHubThreadDrill === undefined
         ? {}
         : { maximumGitHubThreadDrill: parsed.maximumGitHubThreadDrill }),
+      ...(parsed.youtubeDepth === undefined ? {} : { youtubeDepth: parsed.youtubeDepth }),
       environment,
     });
     console.log(
@@ -131,6 +132,36 @@ export async function main(args: string[]): Promise<number> {
           : {}),
         ...("developerSourceTelemetryPath" in run
           ? { developerSourceTelemetryPath: run.developerSourceTelemetryPath }
+          : {}),
+        ...("videoSourcePlanPath" in run ? { videoSourcePlanPath: run.videoSourcePlanPath } : {}),
+        ...("videoCollectionPath" in run ? { videoCollectionPath: run.videoCollectionPath } : {}),
+        ...("transcriptManifestPath" in run
+          ? { transcriptManifestPath: run.transcriptManifestPath }
+          : {}),
+        ...("videoCommentManifestPath" in run
+          ? { videoCommentManifestPath: run.videoCommentManifestPath }
+          : {}),
+        ...("videoSignalsPath" in run ? { videoSignalsPath: run.videoSignalsPath } : {}),
+        ...("videoSourceTelemetryPath" in run
+          ? { videoSourceTelemetryPath: run.videoSourceTelemetryPath }
+          : {}),
+        ...("specializedSourceContextPath" in run
+          ? { specializedSourceContextPath: run.specializedSourceContextPath }
+          : {}),
+        ...("specializedSourceCandidatesPath" in run
+          ? { specializedSourceCandidatesPath: run.specializedSourceCandidatesPath }
+          : {}),
+        ...("specializedSourcePlanPath" in run
+          ? { specializedSourcePlanPath: run.specializedSourcePlanPath }
+          : {}),
+        ...("specializedFindingsPath" in run
+          ? { specializedFindingsPath: run.specializedFindingsPath }
+          : {}),
+        ...("specializedSignalsPath" in run
+          ? { specializedSignalsPath: run.specializedSignalsPath }
+          : {}),
+        ...("specializedSourceTelemetryPath" in run
+          ? { specializedSourceTelemetryPath: run.specializedSourceTelemetryPath }
           : {}),
       }),
     );

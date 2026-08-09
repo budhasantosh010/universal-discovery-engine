@@ -532,7 +532,7 @@ describe("C1-J.2 CLI and atomic artifact output", () => {
         "--source-families",
         "github",
       ]),
-    ).toThrow(/supports hiring, community, and developer/u);
+    ).toThrow(/supports hiring, community, developer, video, and specialized/u);
   });
 
   it("writes the complete community artifact set atomically using run-relative manifest paths", async () => {

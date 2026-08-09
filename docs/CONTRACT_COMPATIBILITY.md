@@ -28,4 +28,32 @@ Project A validates and serializes `search_results.v2` through `SearchResultsArt
 
 **Project B validation: PENDING.**
 
-Project B will independently implement the same V2 runtime schema after the C1-0.1 documentation amendment, validate the exact fixture artifact without permanent cross-repository coupling, and prove Evidence Engine consumption. Frozen V1 remains separately valid and unchanged.
+Project B independently implements the same V2 runtime schema and consumes Project A through a versioned process/file JSON bridge rather than a permanent source dependency. Frozen V1 remains separately valid and unchanged.
+
+## C1-J.4 / C1-J.5 companion-contract status
+
+C1-J.4 keeps `discovery_request.v1` and universal `transcript.v1` frozen. YouTube-specific planning, collection, manifest, signal, and telemetry fields live in new companion artifacts:
+
+```text
+video_source_plan.v1
+video_collection.v1
+transcript_manifest.v1
+video_comment_manifest.v1
+video_signals.v1
+video_source_run_telemetry.v1
+```
+
+C1-J.5 also keeps `discovery_request.v1` frozen. Mission-derived specialist routing is represented by the new companion `specialized_source_context.v1`; the remainder of the artifact family is:
+
+```text
+specialized_source_registry.v1
+specialized_source_candidates.v1
+specialized_source_plan.v1
+specialized_findings.v1
+specialized_signals.v1
+specialized_source_run_telemetry.v1
+```
+
+The top-level source family is `specialized`. `research` is not a compatibility alias or executable source family. Technology/AI is only a versioned specialized pack.
+
+Project B must independently validate these exact artifact shapes at the bridge boundary, reject missing/invalid companion data stage-by-stage, and remain pinned to an exact released Project A SHA. No Project A runtime source import is part of the compatibility contract.

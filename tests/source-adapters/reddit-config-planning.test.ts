@@ -108,7 +108,7 @@ describe("C1-J.2 Reddit configuration and registry", () => {
 
   it("registers all four keyless Reddit routes with no authentication", () => {
     const registry = new SourceAdapterRegistry();
-    expect(SOURCE_ADAPTER_REGISTRY_VERSION).toBe("c1-j3.0");
+    expect(SOURCE_ADAPTER_REGISTRY_VERSION).toBe("c1-j5.0");
     const reddit = registry.listByFamily("community");
     expect(reddit.map((item) => item.adapterId)).toEqual([
       "reddit_rss_search",

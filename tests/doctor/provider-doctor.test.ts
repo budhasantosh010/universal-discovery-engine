@@ -76,6 +76,21 @@ function githubResponse(url: string): Response | undefined {
   return undefined;
 }
 
+function specializedResponse(url: string): Response | undefined {
+  if (url.includes("export.arxiv.org/api/query")) {
+    return new Response(
+      '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><id>https://arxiv.org/abs/2608.00001</id><updated>2026-08-08T00:00:00Z</updated><published>2026-08-08T00:00:00Z</published><title>Artificial intelligence benchmark</title><summary>A current AI benchmark.</summary><author><name>Doctor Test</name></author><link href="https://arxiv.org/abs/2608.00001" rel="alternate"/></entry></feed>',
+      { headers: { "content-type": "application/atom+xml" } },
+    );
+  }
+  if (url === "https://www.techmeme.com/") {
+    return new Response("<!doctype html><title>Techmeme</title>", {
+      headers: { "content-type": "text/html" },
+    });
+  }
+  return undefined;
+}
+
 function redditResponse(url: string): Response | undefined {
   if (url.includes("reddit.com/r/typescript/search.rss")) {
     return new Response(
@@ -127,7 +142,16 @@ describe("provider doctor V2", () => {
     expect(fetchImplementation).not.toHaveBeenCalled();
     expect(report.artifactKind).toBe("provider_health_report.v1");
     expect(report.mode).toBe("configuration_only");
-    expect(report.providers).toHaveLength(28);
+    expect(report.providers).toHaveLength(36);
+    expect(
+      report.providers.find((provider) => provider.providerId === "arxiv_public_api"),
+    ).toMatchObject({ healthState: "healthy", paidRequestConsumed: false });
+    expect(
+      report.providers.find((provider) => provider.providerId === "techmeme_public_archive"),
+    ).toMatchObject({ healthState: "healthy", paidRequestConsumed: false });
+    expect(
+      report.providers.find((provider) => provider.providerId === "digg_ai_clusters"),
+    ).toMatchObject({ healthState: "dependency_missing", paidRequestConsumed: false });
     expect(report.paidRequestsConsumed).toBe(0);
     expect(providerDoctorSucceeded(report)).toBe(true);
     const output = formatProviderDoctorResults(report);
@@ -144,6 +168,8 @@ describe("provider doctor V2", () => {
       if (reddit !== undefined) return Promise.resolve(reddit);
       const github = githubResponse(url);
       if (github !== undefined) return Promise.resolve(github);
+      const specialized = specializedResponse(url);
+      if (specialized !== undefined) return Promise.resolve(specialized);
       return Promise.reject(new Error(`unexpected request ${url}`));
     });
     const report = await runProviderDoctor({
@@ -156,7 +182,7 @@ describe("provider doctor V2", () => {
         nowIso: () => "2026-08-03T00:00:00.000Z",
       },
     });
-    expect(fetchImplementation).toHaveBeenCalledTimes(6);
+    expect(fetchImplementation).toHaveBeenCalledTimes(8);
     expect(report.mode).toBe("free_live_probe");
     expect(report.paidRequestsConsumed).toBe(0);
     expect(
@@ -184,6 +210,8 @@ describe("provider doctor V2", () => {
       if (reddit !== undefined) return Promise.resolve(reddit);
       const github = githubResponse(url);
       if (github !== undefined) return Promise.resolve(github);
+      const specialized = specializedResponse(url);
+      if (specialized !== undefined) return Promise.resolve(specialized);
       return Promise.reject(new Error(`unexpected request ${url}`));
     });
     const report = await runProviderDoctor({
@@ -200,7 +228,7 @@ describe("provider doctor V2", () => {
         nowIso: () => "2026-08-03T00:00:00.000Z",
       },
     });
-    expect(fetchImplementation).toHaveBeenCalledTimes(8);
+    expect(fetchImplementation).toHaveBeenCalledTimes(10);
     expect(report.paidRequestsConsumed).toBe(0);
     expect(
       report.providers.find((provider) => provider.providerId === "reddit_shreddit_comments"),
@@ -219,6 +247,8 @@ describe("provider doctor V2", () => {
       if (reddit !== undefined) return Promise.resolve(reddit);
       const github = githubResponse(url);
       if (github !== undefined) return Promise.resolve(github);
+      const specialized = specializedResponse(url);
+      if (specialized !== undefined) return Promise.resolve(specialized);
       if (url.includes("api.tavily.com/search")) {
         return Promise.resolve(
           jsonResponse('{"query":"video","results":[],"usage":{"credits":1}}'),
@@ -240,7 +270,7 @@ describe("provider doctor V2", () => {
         nowIso: () => "2026-08-03T00:00:00.000Z",
       },
     });
-    expect(fetchImplementation).toHaveBeenCalledTimes(8);
+    expect(fetchImplementation).toHaveBeenCalledTimes(10);
     expect(report.mode).toBe("paid_live_probe");
     expect(report.paidRequestsConsumed).toBe(2);
     expect(providerDoctorSucceeded(report)).toBe(true);

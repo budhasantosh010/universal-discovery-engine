@@ -4,7 +4,11 @@ import type {
   ProviderHealthReportV1,
   ProviderHealthState,
 } from "../contracts/index.js";
-import { ProviderHealthReportV1Schema, ProviderDoctorResultV1Schema } from "../contracts/index.js";
+import {
+  DiscoveryRequestV1Schema,
+  ProviderHealthReportV1Schema,
+  ProviderDoctorResultV1Schema,
+} from "../contracts/index.js";
 import { parseLiveProviderConfiguration, type LiveProviderConfiguration } from "../config/index.js";
 import {
   BraveWebSearchResponseSchema,
@@ -19,8 +23,10 @@ import {
 } from "../providers/index.js";
 import { ProviderHttpClient, ProviderHttpError, safeErrorMessage } from "../http/index.js";
 import {
+  ArxivPublicApiAdapter,
   AshbyPublicJobsAdapter,
   buildRedditRssUrl,
+  buildSpecializedSourceContext,
   CommunityQueryV1Schema,
   createCommunityHttpClients,
   fetchArcticBackfill,
@@ -28,6 +34,7 @@ import {
   fetchShredditComments,
   fetchShredditListing,
   deterministicJobBoardId,
+  DiggAiCliAdapter,
   GreenhousePublicJobsAdapter,
   GitHubApiClient,
   GitHubDeveloperError,
@@ -38,6 +45,9 @@ import {
   SourceAdapterRegistry,
   SubredditTargetV1Schema,
   WorkablePublicJobsAdapter,
+  YtDlpClient,
+  YouTubeAdapterError,
+  safeYouTubeFailure,
   type HiringProviderAdapter,
   type HiringProviderIdV1,
   type JobBoardSourceV1,
@@ -268,15 +278,29 @@ function configurationResults(configuration: LiveProviderConfiguration): Provide
   ];
 }
 
-function sourceAdapterConfigurationResults(
+async function sourceAdapterConfigurationResults(
   environment: NodeJS.ProcessEnv,
-): ProviderDoctorResultV1[] {
+): Promise<ProviderDoctorResultV1[]> {
   const configuration = parseSourceAdapterConfiguration(environment);
   const registry = new SourceAdapterRegistry();
+  let videoCapability: Awaited<ReturnType<YtDlpClient["capability"]>> | undefined;
+  let diggCapability: Awaited<ReturnType<DiggAiCliAdapter["capability"]>> | undefined;
+  try {
+    videoCapability = await new YtDlpClient(configuration, { environment }).capability();
+  } catch {
+    videoCapability = undefined;
+  }
+  try {
+    diggCapability = await new DiggAiCliAdapter(configuration, { environment }).capability();
+  } catch {
+    diggCapability = undefined;
+  }
   return [
     ...registry.listByFamily("hiring"),
     ...registry.listByFamily("community"),
     ...registry.listByFamily("developer"),
+    ...registry.listByFamily("video"),
+    ...registry.listByFamily("specialized"),
   ].map((capability) => {
     const authMissing =
       capability.authentication.required &&
@@ -290,16 +314,41 @@ function sourceAdapterConfigurationResults(
       capability.adapterId === "reddit_arctic_score_backfill" &&
       !configuration.reddit.arcticEnabled;
     const githubDisabled = capability.sourceFamily === "developer" && !configuration.github.enabled;
-    const configured = !authMissing && !redditDisabled && !arcticDisabled && !githubDisabled;
+    const videoDisabled = capability.sourceFamily === "video" && !configuration.youtube.enabled;
+    const specializedDisabled =
+      capability.sourceFamily === "specialized" &&
+      (!configuration.specialized.enabled ||
+        (capability.adapterId === "arxiv_public_api" && !configuration.specialized.arxivEnabled) ||
+        (capability.adapterId === "techmeme_public_archive" &&
+          !configuration.specialized.techmemeEnabled) ||
+        (capability.adapterId === "digg_ai_clusters" && !configuration.specialized.diggEnabled));
+    const dependencyMissing =
+      (capability.sourceFamily === "video" &&
+        (videoCapability === undefined ||
+          !videoCapability.detected ||
+          !videoCapability.compatible)) ||
+      (capability.adapterId === "digg_ai_clusters" &&
+        !specializedDisabled &&
+        (diggCapability === undefined || !diggCapability.detected || !diggCapability.compatible));
+    const configured =
+      !authMissing &&
+      !redditDisabled &&
+      !arcticDisabled &&
+      !githubDisabled &&
+      !videoDisabled &&
+      !specializedDisabled;
+    const available = configured && !dependencyMissing;
     const state: ProviderHealthState = authMissing
       ? "auth_missing"
-      : configured
-        ? "healthy"
-        : "unconfigured";
+      : !configured
+        ? "unconfigured"
+        : dependencyMissing
+          ? "dependency_missing"
+          : "healthy";
     return ProviderDoctorResultV1Schema.parse({
       providerId: capability.adapterId,
       configured,
-      available: configured,
+      available,
       healthState: state,
       checks: [
         {
@@ -309,7 +358,9 @@ function sourceAdapterConfigurationResults(
         },
         {
           id: "capability",
-          passed: ["hiring", "community", "developer"].includes(capability.sourceFamily),
+          passed: ["hiring", "community", "developer", "video", "specialized"].includes(
+            capability.sourceFamily,
+          ),
           safeMessage: `Access category is ${capability.accessCategory}; request and item limits are bounded.`,
         },
         {
@@ -345,10 +396,54 @@ function sourceAdapterConfigurationResults(
               },
             ]
           : []),
+        ...(capability.sourceFamily === "video"
+          ? [
+              {
+                id: "yt_dlp_binary",
+                passed: available,
+                safeMessage: !configuration.youtube.enabled
+                  ? "YouTube video intelligence is disabled by configuration."
+                  : videoCapability?.detected !== true
+                    ? "yt-dlp is missing; the engine never auto-installs external provider binaries."
+                    : videoCapability.compatible
+                      ? `yt-dlp ${videoCapability.version ?? "unknown"} is detected and compatible; local path is intentionally not reported.`
+                      : `yt-dlp ${videoCapability.version ?? "unknown"} is below the supported compatibility policy.`,
+              },
+              {
+                id: "youtube_policy",
+                passed: configured,
+                safeMessage: `YouTube ${configuration.youtube.depth} depth uses --ignore-config, --no-cookies, metadata/text-only operations, bounded output, and zero paid credits.`,
+              },
+            ]
+          : []),
+        ...(capability.sourceFamily === "specialized"
+          ? [
+              {
+                id: "specialized_policy",
+                passed: configured,
+                safeMessage: !configuration.specialized.enabled
+                  ? "Universal specialized-source intelligence is disabled by configuration."
+                  : capability.adapterId === "digg_ai_clusters"
+                    ? diggCapability?.detected === true && diggCapability.compatible
+                      ? `Optional digg-pp-cli ${diggCapability.version ?? "unknown"} is detected with a proven machine-readable search capability; local path is intentionally not reported.`
+                      : "Optional digg-pp-cli is missing or incompatible; the engine never auto-installs it and other specialized routes remain available."
+                    : `Specialized source route ${capability.adapterId} is bounded, public, read-only, and uses zero paid credits.`,
+              },
+            ]
+          : []),
       ],
       liveProbePerformed: false,
       paidRequestConsumed: false,
-      suggestedFixes: fixes(state, capability.adapterId),
+      suggestedFixes:
+        state === "dependency_missing"
+          ? capability.adapterId === "digg_ai_clusters"
+            ? [
+                "Optional Digg AI enrichment is unavailable. Install a compatible digg-pp-cli separately only if this enrichment is desired; discovery runs never auto-install it.",
+              ]
+            : [
+                "Install a compatible yt-dlp separately as an operator dependency; discovery runs never auto-install it.",
+              ]
+          : fixes(state, capability.adapterId),
     });
   });
 }
@@ -1005,6 +1100,386 @@ function report(input: {
   });
 }
 
+async function liveVideoChecks(input: {
+  environment: NodeJS.ProcessEnv;
+}): Promise<ProviderDoctorResultV1[]> {
+  const configuration = parseSourceAdapterConfiguration(input.environment);
+  const registry = new SourceAdapterRegistry();
+  const capabilities = registry.listByFamily("video");
+  if (!configuration.youtube.enabled) {
+    return capabilities.map((capability) =>
+      ProviderDoctorResultV1Schema.parse({
+        providerId: capability.adapterId,
+        configured: false,
+        available: false,
+        healthState: "unconfigured",
+        checks: [
+          {
+            id: "youtube_policy",
+            passed: false,
+            safeMessage: "YouTube video intelligence is disabled by configuration.",
+          },
+        ],
+        liveProbePerformed: false,
+        paidRequestConsumed: false,
+        suggestedFixes: [
+          "Enable DISCOVERY_YOUTUBE_ENABLED to use the public metadata/text-only YouTube source family.",
+        ],
+      }),
+    );
+  }
+  const client = new YtDlpClient(configuration, { environment: input.environment });
+  const started = Date.now();
+  try {
+    const capability = await client.assertCompatible();
+    const search = await client.search("OpenAI API tutorial", 1);
+    const entries = Array.isArray(search.entries) ? search.entries : [];
+    const first = entries.find(
+      (entry) => entry !== null && !Array.isArray(entry) && typeof entry === "object",
+    ) as Record<string, unknown> | undefined;
+    const videoId =
+      typeof first?.id === "string" && /^[A-Za-z0-9_-]{6,32}$/u.test(first.id)
+        ? first.id
+        : undefined;
+    const metadata = videoId === undefined ? undefined : await client.metadata(videoId);
+    const subtitleDiscovered =
+      metadata !== undefined &&
+      ((metadata.subtitles !== null && typeof metadata.subtitles === "object") ||
+        (metadata.automatic_captions !== null && typeof metadata.automatic_captions === "object"));
+    const state: ProviderHealthState = videoId === undefined ? "degraded" : "healthy";
+    return capabilities.map((adapter) =>
+      ProviderDoctorResultV1Schema.parse({
+        providerId: adapter.adapterId,
+        configured: true,
+        available: true,
+        reachable: true,
+        healthState: state,
+        checks: [
+          {
+            id: "yt_dlp_version",
+            passed: true,
+            safeMessage: `Compatible yt-dlp ${capability.version ?? "unknown"} detected; local path is intentionally omitted.`,
+          },
+          {
+            id: "search_probe",
+            passed: videoId !== undefined,
+            safeMessage:
+              videoId === undefined
+                ? "The bounded public search returned no usable video in this probe."
+                : "One bounded public YouTube search returned a usable public video ID.",
+          },
+          {
+            id: "metadata_probe",
+            passed: metadata !== undefined,
+            safeMessage:
+              metadata === undefined
+                ? "Metadata probe was skipped because search returned no usable video."
+                : "Public metadata extraction succeeded without media download or account authentication.",
+          },
+          {
+            id: "subtitle_discovery",
+            passed: metadata === undefined || subtitleDiscovered,
+            safeMessage:
+              metadata === undefined
+                ? "Subtitle availability was not probed."
+                : subtitleDiscovered
+                  ? "Subtitle/automatic-caption availability metadata was inspected without downloading media."
+                  : "Metadata returned without subtitle availability; this is a valid per-video state.",
+          },
+        ],
+        liveProbePerformed: true,
+        latencyMs: Math.max(0, Date.now() - started),
+        paidRequestConsumed: false,
+        suggestedFixes:
+          state === "healthy"
+            ? []
+            : [
+                "Retry later or run the controlled YouTube live proof; do not add cookies, proxies, or anti-bot bypasses.",
+              ],
+      }),
+    );
+  } catch (error) {
+    const safe = safeYouTubeFailure(error);
+    const state: ProviderHealthState =
+      error instanceof YouTubeAdapterError &&
+      ["YOUTUBE_BINARY_MISSING", "YOUTUBE_VERSION_UNSUPPORTED"].includes(error.code)
+        ? "dependency_missing"
+        : error instanceof YouTubeAdapterError && error.code === "YOUTUBE_CHALLENGE_DETECTED"
+          ? "challenge_detected"
+          : error instanceof YouTubeAdapterError && error.code === "YOUTUBE_RATE_LIMITED"
+            ? "rate_limited"
+            : error instanceof YouTubeAdapterError && error.code.includes("TIMEOUT")
+              ? "timeout"
+              : error instanceof YouTubeAdapterError &&
+                  /OUTPUT_INVALID|TRANSCRIPT_INVALID/u.test(error.code)
+                ? "schema_drift"
+                : "network_blocked";
+    return capabilities.map((adapter) =>
+      ProviderDoctorResultV1Schema.parse({
+        providerId: adapter.adapterId,
+        configured: state !== "dependency_missing",
+        available: false,
+        healthState: state,
+        checks: [
+          { id: "youtube_live_probe", passed: false, safeMessage: `${safe.code}: ${safe.message}` },
+        ],
+        liveProbePerformed: true,
+        latencyMs: Math.max(0, Date.now() - started),
+        paidRequestConsumed: false,
+        suggestedFixes:
+          state === "dependency_missing"
+            ? [
+                "Install a compatible yt-dlp separately; the engine never auto-installs provider binaries.",
+              ]
+            : [
+                "Retry the public probe later; do not use cookies, restricted-content bypasses, or proxy rotation.",
+              ],
+      }),
+    );
+  }
+}
+
+async function liveSpecializedChecks(input: {
+  environment: NodeJS.ProcessEnv;
+  fetchImplementation?: typeof fetch;
+  delay?: (milliseconds: number) => Promise<void>;
+  now?: () => number;
+}): Promise<ProviderDoctorResultV1[]> {
+  const configuration = parseSourceAdapterConfiguration(input.environment);
+  const registry = new SourceAdapterRegistry();
+  const capabilities = registry.listByFamily("specialized");
+  const fetchImplementation = input.fetchImplementation ?? fetch;
+  const results: ProviderDoctorResultV1[] = [];
+  const context = buildSpecializedSourceContext(
+    DiscoveryRequestV1Schema.parse({
+      schemaVersion: "1.0",
+      artifactKind: "discovery_request.v1",
+      requestId: "provider_doctor_specialized",
+      goal: "evidence_collection",
+      description:
+        "Find current artificial intelligence research, benchmarks, technical developments, and technology attention.",
+      answerRequirement: {
+        outputType: "evidence_collection",
+        completenessTarget: "balanced",
+        evidenceRequirement: "multiple_sources",
+        maximumResults: 5,
+      },
+      retrievalObjective: {
+        recallPriority: 0.6,
+        precisionPriority: 0.8,
+        freshnessPriority: 0.8,
+        authorityPriority: 0.9,
+        diversityPriority: 0.6,
+      },
+      subject: {
+        type: "technology",
+        name: "artificial intelligence",
+        description: "Public AI research and technical developments",
+      },
+      targetEntityTypes: ["technology"],
+      temporal: { intent: "current", maxAgeDays: 30 },
+      languages: ["en"],
+      domainPackIds: ["technology-function"],
+      discoveryMode: "free_only",
+      providerPreference: "free_first",
+    }),
+  );
+  for (const capability of capabilities) {
+    const enabled =
+      configuration.specialized.enabled &&
+      (capability.adapterId !== "arxiv_public_api" || configuration.specialized.arxivEnabled) &&
+      (capability.adapterId !== "techmeme_public_archive" ||
+        configuration.specialized.techmemeEnabled) &&
+      (capability.adapterId !== "digg_ai_clusters" || configuration.specialized.diggEnabled);
+    if (!enabled) {
+      results.push(
+        ProviderDoctorResultV1Schema.parse({
+          providerId: capability.adapterId,
+          configured: false,
+          available: false,
+          healthState: "unconfigured",
+          checks: [
+            {
+              id: "specialized_policy",
+              passed: false,
+              safeMessage: "This specialized source route is disabled by configuration.",
+            },
+          ],
+          liveProbePerformed: false,
+          paidRequestConsumed: false,
+          suggestedFixes: [],
+        }),
+      );
+      continue;
+    }
+    const started = Date.now();
+    if (capability.adapterId === "arxiv_public_api") {
+      try {
+        const adapter = new ArxivPublicApiAdapter(configuration, {
+          fetchImplementation,
+          ...(input.delay === undefined ? {} : { delay: input.delay }),
+          ...(input.now === undefined ? {} : { now: input.now }),
+        });
+        const findings = await adapter.search({
+          requestId: context.requestId,
+          context,
+          maximumResults: 1,
+        });
+        results.push(
+          ProviderDoctorResultV1Schema.parse({
+            providerId: capability.adapterId,
+            configured: true,
+            available: true,
+            reachable: true,
+            healthState: findings.length > 0 ? "healthy" : "degraded",
+            checks: [
+              {
+                id: "arxiv_public_atom",
+                passed: true,
+                safeMessage:
+                  findings.length > 0
+                    ? "One bounded public arXiv Atom query returned a normalized research record."
+                    : "The public arXiv Atom endpoint was reachable but this bounded probe returned no record.",
+              },
+            ],
+            liveProbePerformed: true,
+            latencyMs: Math.max(0, Date.now() - started),
+            paidRequestConsumed: false,
+            suggestedFixes: [],
+          }),
+        );
+      } catch (error) {
+        results.push(
+          ProviderDoctorResultV1Schema.parse({
+            providerId: capability.adapterId,
+            configured: true,
+            available: false,
+            reachable: false,
+            healthState: "degraded",
+            checks: [
+              {
+                id: "arxiv_public_atom",
+                passed: false,
+                safeMessage: "The bounded public arXiv probe degraded safely.",
+              },
+            ],
+            liveProbePerformed: true,
+            latencyMs: Math.max(0, Date.now() - started),
+            paidRequestConsumed: false,
+            safeError: error instanceof Error ? error.message.slice(0, 300) : "arXiv probe failed",
+            suggestedFixes: ["Retry later; do not add authentication or bypass access controls."],
+          }),
+        );
+      }
+      continue;
+    }
+    if (capability.adapterId === "techmeme_public_archive") {
+      try {
+        const response = await fetchImplementation("https://www.techmeme.com/", {
+          method: "GET",
+          redirect: "manual",
+          headers: {
+            accept: "text/html,application/xhtml+xml;q=0.9",
+            "user-agent": "CluvviDiscoveryDoctor/1.0",
+          },
+          signal: AbortSignal.timeout(Math.min(configuration.specialized.requestTimeoutMs, 10_000)),
+        });
+        await response.body?.cancel();
+        const healthy = response.status >= 200 && response.status < 400;
+        const state: ProviderHealthState =
+          response.status === 429
+            ? "rate_limited"
+            : response.status === 403
+              ? "network_blocked"
+              : healthy
+                ? "healthy"
+                : "degraded";
+        results.push(
+          ProviderDoctorResultV1Schema.parse({
+            providerId: capability.adapterId,
+            configured: true,
+            available: healthy,
+            reachable: true,
+            healthState: state,
+            checks: [
+              {
+                id: "techmeme_public_reachability",
+                passed: healthy,
+                safeMessage: healthy
+                  ? "The public Techmeme site is reachable for bounded archive/fallback use."
+                  : `The public Techmeme probe returned HTTP ${String(response.status)}; no bypass was attempted.`,
+              },
+            ],
+            liveProbePerformed: true,
+            latencyMs: Math.max(0, Date.now() - started),
+            responseStatus: response.status,
+            paidRequestConsumed: false,
+            suggestedFixes: healthy
+              ? []
+              : [
+                  "Use the generic public fallback later; do not bypass challenges or access controls.",
+                ],
+          }),
+        );
+      } catch (error) {
+        results.push(
+          ProviderDoctorResultV1Schema.parse({
+            providerId: capability.adapterId,
+            configured: true,
+            available: false,
+            reachable: false,
+            healthState: "network_blocked",
+            checks: [
+              {
+                id: "techmeme_public_reachability",
+                passed: false,
+                safeMessage: "The public Techmeme reachability probe failed safely.",
+              },
+            ],
+            liveProbePerformed: true,
+            latencyMs: Math.max(0, Date.now() - started),
+            paidRequestConsumed: false,
+            safeError:
+              error instanceof Error ? error.message.slice(0, 300) : "Techmeme probe failed",
+            suggestedFixes: ["Retry later; do not bypass challenges or access controls."],
+          }),
+        );
+      }
+      continue;
+    }
+    const adapter = new DiggAiCliAdapter(configuration, { environment: input.environment });
+    const digg = await adapter.capability();
+    results.push(
+      ProviderDoctorResultV1Schema.parse({
+        providerId: capability.adapterId,
+        configured: digg.detected && digg.compatible,
+        available: digg.detected && digg.compatible,
+        healthState: digg.detected && digg.compatible ? "healthy" : "dependency_missing",
+        checks: [
+          {
+            id: "digg_cli_capability",
+            passed: digg.detected && digg.compatible,
+            safeMessage:
+              digg.detected && digg.compatible
+                ? `Optional digg-pp-cli ${digg.version ?? "unknown"} exposes a proven machine-readable search interface.`
+                : "Optional digg-pp-cli is missing or incompatible; no runtime installation was attempted.",
+          },
+        ],
+        liveProbePerformed: true,
+        latencyMs: Math.max(0, Date.now() - started),
+        paidRequestConsumed: false,
+        suggestedFixes:
+          digg.detected && digg.compatible
+            ? []
+            : [
+                "Leave optional Digg enrichment disabled/unavailable, or install a compatible binary separately outside discovery runtime.",
+              ],
+      }),
+    );
+  }
+  return results;
+}
+
 export async function runProviderDoctor(input: {
   args: ProviderDoctorArguments;
   environment: NodeJS.ProcessEnv;
@@ -1013,7 +1488,7 @@ export async function runProviderDoctor(input: {
   const configuration = parseLiveProviderConfiguration(input.environment, "fixture_only");
   const configured = [
     ...configurationResults(configuration),
-    ...sourceAdapterConfigurationResults(input.environment),
+    ...(await sourceAdapterConfigurationResults(input.environment)),
   ];
   const generatedAt = input.dependencies?.nowIso?.() ?? new Date().toISOString();
   if (!input.args.live) return report({ args: input.args, providers: configured, generatedAt });
@@ -1239,6 +1714,17 @@ export async function runProviderDoctor(input: {
         : { fetchImplementation: input.dependencies.fetchImplementation }),
       ...(input.dependencies?.now === undefined ? {} : { now: input.dependencies.now }),
       ...(input.dependencies?.delay === undefined ? {} : { delay: input.dependencies.delay }),
+    })),
+  );
+  providers.push(...(await liveVideoChecks({ environment: input.environment })));
+  providers.push(
+    ...(await liveSpecializedChecks({
+      environment: input.environment,
+      ...(input.dependencies?.fetchImplementation === undefined
+        ? {}
+        : { fetchImplementation: input.dependencies.fetchImplementation }),
+      ...(input.dependencies?.delay === undefined ? {} : { delay: input.dependencies.delay }),
+      ...(input.dependencies?.now === undefined ? {} : { now: input.dependencies.now }),
     })),
   );
   return report({ args: input.args, providers, generatedAt });

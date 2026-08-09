@@ -1,0 +1,26 @@
+{
+  "packId": "tech_ai",
+  "version": "1.0",
+  "displayName": "Technology & AI",
+  "industries": ["technology", "artificial_intelligence", "software"],
+  "subIndustries": ["machine_learning", "developer_tools", "software_infrastructure"],
+  "geographies": ["global"],
+  "desiredSignals": [
+    "research",
+    "new_method",
+    "benchmark",
+    "technical_development",
+    "technology_attention",
+    "industry_news",
+    "company_event"
+  ],
+  "sourceIds": ["arxiv", "techmeme", "digg_ai"],
+  "dynamicDiscoveryTemplates": [
+    "<industry> research database <geography>",
+    "<industry> trade publication <geography>",
+    "<industry> professional body <geography>"
+  ],
+  "limitations": [
+    "This is only Pack #1 of the universal specialized-source framework; it must not be selected for unrelated non-technology missions."
+  ]
+}

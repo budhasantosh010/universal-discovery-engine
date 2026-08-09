@@ -4,6 +4,7 @@ import type {
   ExecutableSourceFamily,
   GitHubDepth,
   RedditDepth,
+  VideoDepth,
   SourceAdapterMode,
 } from "../source-adapters/config/source-adapter-config.js";
 
@@ -31,10 +32,11 @@ export interface CliArguments {
   maximumGitHubQueries?: number;
   maximumGitHubRepositories?: number;
   maximumGitHubThreadDrill?: number;
+  youtubeDepth?: VideoDepth;
 }
 
 const USAGE =
-  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--structured-content-mode none|selected_resources] [--max-structured-resources <count>] [--max-document-resources <count>] [--source-adapter-mode none|selected_sources] [--source-families hiring,community,developer] [--max-hiring-targets <count>] [--max-hiring-boards-per-target <count>] [--max-hiring-jobs-per-board <count>] [--reddit-depth quick|default|deep] [--reddit-max-queries <count>] [--reddit-max-subreddits <count>] [--reddit-max-threads <count>] [--reddit-max-thread-drill <count>] [--github-depth quick|default|deep] [--github-max-queries <count>] [--github-max-repositories <count>] [--github-max-thread-drill <count>] [--output <artifact.json>]";
+  "Usage: pnpm discover <request.json> [--provider-mode fixture_only|live_search] [--provider-policy free_only|balanced|paid_deep] [--extraction-mode none|selected_public_pages] [--max-extractions <count>] [--structured-content-mode none|selected_resources] [--max-structured-resources <count>] [--max-document-resources <count>] [--source-adapter-mode none|selected_sources] [--source-families hiring,community,developer,video,specialized] [--max-hiring-targets <count>] [--max-hiring-boards-per-target <count>] [--max-hiring-jobs-per-board <count>] [--reddit-depth quick|default|deep] [--reddit-max-queries <count>] [--reddit-max-subreddits <count>] [--reddit-max-threads <count>] [--reddit-max-thread-drill <count>] [--github-depth quick|default|deep] [--github-max-queries <count>] [--github-max-repositories <count>] [--github-max-thread-drill <count>] [--youtube-depth quick|default|deep] [--output <artifact.json>]";
 
 function providerMode(value: string | undefined): ProviderRuntimeMode {
   if (value === "fixture_only" || value === "live_search") return value;
@@ -63,7 +65,9 @@ function sourceAdapterMode(value: string | undefined): SourceAdapterMode {
 
 function sourceFamilies(value: string | undefined): ExecutableSourceFamily[] {
   if (!value)
-    throw new Error("--source-families requires hiring, community, developer, or a combination");
+    throw new Error(
+      "--source-families requires hiring, community, developer, video, specialized, or a combination",
+    );
   const values = [
     ...new Set(
       value
@@ -74,9 +78,18 @@ function sourceFamilies(value: string | undefined): ExecutableSourceFamily[] {
   ];
   if (
     values.length === 0 ||
-    values.some((family) => family !== "hiring" && family !== "community" && family !== "developer")
+    values.some(
+      (family) =>
+        family !== "hiring" &&
+        family !== "community" &&
+        family !== "developer" &&
+        family !== "video" &&
+        family !== "specialized",
+    )
   ) {
-    throw new Error("--source-families supports hiring, community, and developer");
+    throw new Error(
+      "--source-families supports hiring, community, developer, video, and specialized",
+    );
   }
   return values as ExecutableSourceFamily[];
 }
@@ -89,6 +102,11 @@ function redditDepth(value: string | undefined): RedditDepth {
 function githubDepth(value: string | undefined): GitHubDepth {
   if (value === "quick" || value === "default" || value === "deep") return value;
   throw new Error("--github-depth requires quick, default, or deep");
+}
+
+function youtubeDepth(value: string | undefined): VideoDepth {
+  if (value === "quick" || value === "default" || value === "deep") return value;
+  throw new Error("--youtube-depth requires quick, default, or deep");
 }
 
 function boundedCount(value: string | undefined, flag: string, maximum: number): number {
@@ -123,6 +141,7 @@ export function parseCliArguments(args: string[]): CliArguments {
   let configuredMaximumGitHubQueries: number | undefined;
   let configuredMaximumGitHubRepositories: number | undefined;
   let configuredMaximumGitHubThreadDrill: number | undefined;
+  let configuredYoutubeDepth: VideoDepth | undefined;
 
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
@@ -313,6 +332,13 @@ export function parseCliArguments(args: string[]): CliArguments {
       index += 1;
       continue;
     }
+    if (argument === "--youtube-depth") {
+      if (configuredYoutubeDepth !== undefined)
+        throw new Error("--youtube-depth may be specified only once");
+      configuredYoutubeDepth = youtubeDepth(args[index + 1]);
+      index += 1;
+      continue;
+    }
     if (argument?.startsWith("--")) throw new Error(`Unknown option: ${argument}`);
     if (!argument) continue;
     if (inputPath !== undefined) throw new Error(USAGE);
@@ -400,6 +426,15 @@ export function parseCliArguments(args: string[]): CliArguments {
       "GitHub options require --source-adapter-mode selected_sources and --source-families developer",
     );
   }
+  if (
+    configuredYoutubeDepth !== undefined &&
+    (configuredSourceAdapterMode !== "selected_sources" ||
+      configuredSourceFamilies?.includes("video") !== true)
+  ) {
+    throw new Error(
+      "YouTube options require --source-adapter-mode selected_sources and --source-families video",
+    );
+  }
 
   return {
     inputPath,
@@ -455,5 +490,6 @@ export function parseCliArguments(args: string[]): CliArguments {
     ...(configuredMaximumGitHubThreadDrill === undefined
       ? {}
       : { maximumGitHubThreadDrill: configuredMaximumGitHubThreadDrill }),
+    ...(configuredYoutubeDepth === undefined ? {} : { youtubeDepth: configuredYoutubeDepth }),
   };
 }

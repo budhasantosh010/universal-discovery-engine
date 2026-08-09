@@ -25,6 +25,8 @@
     "test:live:reddit": "vitest run tests/live/reddit-keyless.live.test.ts -t \"runs a bounded free-only mission\" --testTimeout=60000",
     "test:live:reddit:routes": "set RUN_LIVE_REDDIT_ROUTE_PROBES=1&& vitest run tests/live/reddit-keyless.live.test.ts -t \"probes RSS, Shreddit listing, optional comments and Arctic\" --testTimeout=60000",
     "test:live:github": "vitest run tests/live/github-developer.live.test.ts --testTimeout=90000",
+    "test:live:youtube": "set RUN_LIVE_YOUTUBE=1&& vitest run tests/live/youtube-video.live.test.ts --testTimeout=180000",
+    "test:live:specialized": "set RUN_LIVE_SPECIALIZED=1&& vitest run tests/live/specialized-sources.live.test.ts --testTimeout=120000",
     "benchmark": "tsx src/benchmarks/index.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },

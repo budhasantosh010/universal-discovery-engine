@@ -734,3 +734,36 @@ The pre-release CTO review tightened fixture matching so a domain-pack match is 
 **Tried:** Replaced the response-shape assertion with a network-observation assertion proving the client makes exactly one bounded release-metadata request and never requests `/releases/assets/` or `/download/` URLs.<br>
 **Status:** Resolved; the anonymous live GitHub suite passes 4/4 with zero paid requests/credits and no write operations.<br>
 **One-line solution:** Verify forbidden network behavior directly instead of rejecting harmless metadata fields returned by the upstream API.
+
+### 64. Initial C1-J.5 arXiv query was over-constrained
+
+**What:** The first real Tech/AI specialized live proof reached the public arXiv Atom API but returned no accepted finding.<br>
+**Where:** `src/source-adapters/specialized/adapters/arxiv-public-api.ts` and `tests/live/specialized-sources.live.test.ts`.<br>
+**When:** First C1-J.5 real arXiv release proof.<br>
+**Why:** The adapter constructed one large quoted exact phrase from many mission terms, which was much narrower than intended.<br>
+**How:** Pack selection and transport succeeded, but the expected arXiv finding was absent.<br>
+**Tried:** Replaced the single giant phrase with a bounded deterministic OR of normalized mission phrases; kept local relevance/temporal checks authoritative.<br>
+**Status:** Resolved; the final real arXiv live proof passes with zero paid usage.<br>
+**One-line solution:** Use a bounded OR of mission phrases instead of one over-constrained exact arXiv phrase.
+
+### 65. Non-tech specialized live proof initially used inconsistent extraction limits
+
+**What:** The first GOV.UK HR live proof failed before network extraction with `EXTRACTION_BUDGET_INVALID`.<br>
+**Where:** `tests/live/specialized-sources.live.test.ts`.<br>
+**When:** First non-tech C1-J.5 live verification.<br>
+**Why:** The test set a total extraction limit of two while leaving a default per-query limit of three.<br>
+**How:** The shared extraction configuration correctly rejected an impossible budget before making the request.<br>
+**Tried:** Set both per-query and per-domain ceilings to two, matching the intended total cap.<br>
+**Status:** Resolved; the real GOV.UK proof passes and specialized page telemetry remains within the global cap.<br>
+**One-line solution:** Keep per-query/per-domain extraction ceilings at or below the total specialized proof budget.
+
+### 66. Dynamic page-discovered feeds were removed as executable follow-up routes
+
+**What:** Early C1-J.5 candidate classification exposed page-discovered alternate-feed URLs as possible `generic_feed` routes.<br>
+**Where:** Specialized candidate evaluator and generic executor.<br>
+**When:** Security review before final release.<br>
+**Why:** Feed discovery metadata was initially treated as routing convenience rather than untrusted downloaded content.<br>
+**How:** A hostile page could potentially advertise an attacker-selected feed URL, violating the rule that downloaded content must not become tool/fetch arguments.<br>
+**Tried:** Removed dynamic feed-route creation, made trusted registry feed routes carry a concrete URL, validated same registrable domain, and changed the executor to ignore page-discovered feed URLs for follow-up fetching.<br>
+**Status:** Resolved and covered by regression tests.<br>
+**One-line solution:** Only validated operator/registry feed URLs may drive feed retrieval; page-discovered URLs remain inert evidence.

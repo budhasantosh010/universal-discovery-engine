@@ -3,7 +3,7 @@ import {
   type SourceAdapterCapabilityV1,
 } from "../contracts/universal.js";
 
-export const SOURCE_ADAPTER_REGISTRY_VERSION = "c1-j3.0";
+export const SOURCE_ADAPTER_REGISTRY_VERSION = "c1-j5.0";
 
 const capabilities: SourceAdapterCapabilityV1[] = [
   {
@@ -266,6 +266,103 @@ const capabilities: SourceAdapterCapabilityV1[] = [
     doctorChecks: ["registration", "secret_presence", "public_only", "read_only_graphql"],
     limitations: [
       "Optional and disabled by default; missing authentication never blocks REST developer intelligence.",
+    ],
+  },
+  ...[
+    ["youtube_search_ytdlp", "public_youtube_search", false, false],
+    ["youtube_video_metadata_ytdlp", "public_video_metadata", true, true],
+    ["youtube_subtitle_discovery_ytdlp", "public_subtitle_discovery", false, false],
+    ["youtube_transcript_ytdlp", "public_subtitle_text", false, false],
+    ["youtube_comments_ytdlp", "bounded_public_comments", false, true],
+  ].map(([adapterId, searchMethod, temporal, engagement]) => ({
+    adapterId: adapterId as string,
+    adapterVersion: "1.0.0",
+    sourceFamily: "video" as const,
+    accessCategory: "keyless_free" as const,
+    sourceZones: ["video", "general_web"],
+    searchMethods: [searchMethod as string],
+    supportsTemporalFilter: temporal as boolean,
+    supportsPagination: false,
+    supportsDetailEnrichment: true,
+    supportsEngagement: engagement as boolean,
+    authentication: { required: false, configurationKeys: [] },
+    limits: { maximumRequestsPerTarget: 8, maximumPagesPerTarget: 1, maximumItemsPerTarget: 100 },
+    riskLevel: "medium" as const,
+    doctorChecks: [
+      "registration",
+      "yt_dlp_capability",
+      "fixed_args",
+      "no_cookies",
+      "no_media_download",
+      "read_only",
+    ],
+    limitations: [
+      "Only public YouTube metadata, subtitle text, and bounded public comment metadata are retrieved through an operator-installed yt-dlp binary.",
+      "The engine never loads account cookies, bypasses restricted content, or downloads video/audio media.",
+    ],
+  })),
+  {
+    adapterId: "arxiv_public_api",
+    adapterVersion: "1.0.0",
+    sourceFamily: "specialized",
+    accessCategory: "keyless_free",
+    sourceZones: ["research", "general_web"],
+    searchMethods: ["public_atom_api"],
+    supportsTemporalFilter: true,
+    supportsPagination: false,
+    supportsDetailEnrichment: true,
+    supportsEngagement: false,
+    authentication: { required: false, configurationKeys: [] },
+    limits: { maximumRequestsPerTarget: 3, maximumPagesPerTarget: 3, maximumItemsPerTarget: 50 },
+    riskLevel: "low",
+    doctorChecks: ["registration", "xml_parser", "response_limits", "request_pacing", "read_only"],
+    limitations: [
+      "Only the public arXiv Atom API and explicitly bounded public PDF enrichment are permitted.",
+      "Research evidence is not treated as proof of market demand or buyer intent.",
+    ],
+  },
+  {
+    adapterId: "techmeme_public_archive",
+    adapterVersion: "1.0.0",
+    sourceFamily: "specialized",
+    accessCategory: "keyless_free",
+    sourceZones: ["news", "general_web"],
+    searchMethods: ["public_archive", "provider_site_search"],
+    supportsTemporalFilter: true,
+    supportsPagination: false,
+    supportsDetailEnrichment: true,
+    supportsEngagement: false,
+    authentication: { required: false, configurationKeys: [] },
+    limits: { maximumRequestsPerTarget: 6, maximumPagesPerTarget: 4, maximumItemsPerTarget: 100 },
+    riskLevel: "medium",
+    doctorChecks: ["registration", "domain_enforcement", "challenge_detection", "read_only"],
+    limitations: [
+      "Techmeme is secondary cluster evidence; clustered links are not automatically independent signals.",
+    ],
+  },
+  {
+    adapterId: "digg_ai_clusters",
+    adapterVersion: "1.0.0",
+    sourceFamily: "specialized",
+    accessCategory: "keyless_free",
+    sourceZones: ["news"],
+    searchMethods: ["operator_installed_cli"],
+    supportsTemporalFilter: false,
+    supportsPagination: false,
+    supportsDetailEnrichment: true,
+    supportsEngagement: false,
+    authentication: { required: false, configurationKeys: [] },
+    limits: { maximumRequestsPerTarget: 1, maximumPagesPerTarget: 1, maximumItemsPerTarget: 30 },
+    riskLevel: "medium",
+    doctorChecks: [
+      "registration",
+      "binary_capability",
+      "fixed_args",
+      "no_runtime_install",
+      "read_only",
+    ],
+    limitations: [
+      "Optional local capability only; a missing or incompatible digg-pp-cli is reported honestly and never installed at runtime.",
     ],
   },
 ];
